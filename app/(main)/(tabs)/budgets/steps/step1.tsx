@@ -1,26 +1,24 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  TextInput,
-  FlatList,
-  Modal,
-  ActivityIndicator,
-  ScrollView,
-  Alert,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { Theme } from '@/constants/Theme';
-import { useQuotation } from '@/contexts/QuotationContext';
-import { supabase } from '@/config/supabase';
-import { useToast } from '@/hooks/useToast';
 import Header from '@/components/Header';
 import ProgressSteps from '@/components/ProgressSteps';
-import { Client, Address } from '@/types';
+import { supabase } from '@/config/supabase';
+import { Theme } from '@/constants/Theme';
+import { useQuotation } from '@/contexts/QuotationContext';
+import { useToast } from '@/hooks/useToast';
+import { Address, Client } from '@/types';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 // Hook de debounce para busca
 function useDebounce<T>(value: T, delay: number): T {
@@ -69,14 +67,34 @@ export default function Step1Screen() {
     const searchClients = async () => {
       setClientLoading(true);
       try {
-        const { data, error } = await supabase
+        console.log('Buscando clientes com query:', debouncedQuery);
+        
+        // Buscar por nome
+        const { data: nameResults, error: nameError } = await supabase
           .from('clients')
-          .select('id, name, phone, whatsapp, addresses(id, street, number, complement, neighborhood, city, state, zipCode, isDefault)')
-          .or(`name.ilike.%${debouncedQuery}%,phone.ilike.%${debouncedQuery}%,whatsapp.ilike.%${debouncedQuery}%`)
+          .select('id, name, whatsapp')
+          .ilike('name', `%${debouncedQuery}%`)
           .order('name');
-
-        if (error) throw error;
-        setClients(data as Client[] || []);
+          
+        if (nameError) throw nameError;
+        
+        // Buscar por whatsapp
+        const { data: whatsappResults, error: whatsappError } = await supabase
+          .from('clients')
+          .select('id, name, whatsapp')
+          .ilike('whatsapp', `%${debouncedQuery}%`)
+          .order('name');
+          
+        if (whatsappError) throw whatsappError;
+        
+        // Combinar resultados e remover duplicatas
+        const combinedResults = [...(nameResults || []), ...(whatsappResults || [])];
+        const uniqueResults = combinedResults.filter((client, index, self) =>
+          index === self.findIndex((c) => c.id === client.id)
+        );
+        
+        console.log('Resultados encontrados:', uniqueResults.length);
+        setClients(uniqueResults as Client[] || []);
       } catch (error) {
         console.error('Erro ao buscar clientes:', error);
         showToast({
@@ -101,6 +119,7 @@ export default function Step1Screen() {
 
     const loadAddresses = async () => {
       try {
+        console.log('Carregando endereços para o cliente:', quotation.client.id);
         const { data, error } = await supabase
           .from('client_addresses')
           .select('*')
@@ -108,14 +127,17 @@ export default function Step1Screen() {
           .order('is_primary', { ascending: false });
 
         if (error) throw error;
+        console.log('Endereços encontrados:', data?.length || 0);
         setAddresses(data as Address[] || []);
 
         // Selecionar endereço padrão se não houver um selecionado
         if (!quotation.selectedAddressId) {
           const primaryAddress = data?.find(addr => addr.is_primary);
           if (primaryAddress) {
+            console.log('Selecionando endereço principal:', primaryAddress.id);
             setSelectedAddressId(primaryAddress.id);
           } else if (data && data.length > 0) {
+            console.log('Selecionando primeiro endereço:', data[0].id);
             setSelectedAddressId(data[0].id);
           }
         }
@@ -200,7 +222,7 @@ export default function Step1Screen() {
               <View style={styles.clientInfo}>
                 <Text style={styles.clientName}>{quotation.client.name}</Text>
                 <Text style={styles.clientContact}>
-                  {quotation.client.whatsapp || quotation.client.phone || 'Sem contato'}
+                  {quotation.client.whatsapp || 'Sem contato'}
                 </Text>
               </View>
               <TouchableOpacity 
@@ -247,7 +269,7 @@ export default function Step1Screen() {
                     >
                       <Text style={styles.clientItemName}>{item.name}</Text>
                       <Text style={styles.clientItemContact}>
-                        {item.whatsapp || item.phone || 'Sem contato'}
+                        {item.whatsapp || 'Sem contato'}
                       </Text>
                     </TouchableOpacity>
                   )}

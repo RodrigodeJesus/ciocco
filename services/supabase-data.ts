@@ -28,7 +28,7 @@ export class SupabaseDataService {
       const clients: Client[] = data.map(client => ({
         id: client.id,
         name: client.name,
-        phone: client.phone,
+        phone: client.phone || undefined,
         whatsapp: client.whatsapp,
         addresses: client.addresses || [],
         createdAt: client.created_at,
@@ -54,7 +54,7 @@ export class SupabaseDataService {
         .from('clients')
         .insert({
           name: clientData.name,
-          phone: clientData.phone,
+          ...(clientData.phone && { phone: clientData.phone }),
           whatsapp: clientData.whatsapp,
           addresses: clientData.addresses || [],
           created_at: new Date().toISOString(),
@@ -73,7 +73,7 @@ export class SupabaseDataService {
       const client: Client = {
         id: data.id,
         name: data.name,
-        phone: data.phone,
+        phone: data.phone || undefined,
         whatsapp: data.whatsapp,
         addresses: data.addresses || [],
         createdAt: data.created_at,
@@ -121,7 +121,7 @@ export class SupabaseDataService {
       const client: Client = {
         id: data.id,
         name: data.name,
-        phone: data.phone,
+        phone: data.phone || undefined,
         whatsapp: data.whatsapp,
         addresses: data.addresses || [],
         createdAt: data.created_at,

@@ -64,8 +64,8 @@ export interface Database {
         Row: {
           id: string;
           name: string;
-          phone: string;
-          whatsapp: string;
+          phone?: string;
+          whatsapp?: string;
           addresses: any[];
           created_at: string;
           updated_at: string;
@@ -73,8 +73,8 @@ export interface Database {
         Insert: {
           id?: string;
           name: string;
-          phone: string;
-          whatsapp: string;
+          phone?: string;
+          whatsapp?: string;
           addresses?: any[];
           created_at?: string;
           updated_at?: string;

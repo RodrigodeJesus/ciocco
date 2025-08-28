@@ -188,7 +188,7 @@ export default function Step3Screen() {
           <div class="client-info">
             <h3>Cliente:</h3>
             <p><strong>${client.name}</strong></p>
-            <p>${client.phone || client.whatsapp || ''}</p>
+            <p>${client.whatsapp || ''}</p>
           </div>
           
           <table class="items-table">
