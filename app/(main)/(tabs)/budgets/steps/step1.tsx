@@ -4,19 +4,19 @@ import { supabase } from '@/config/supabase';
 import { Theme } from '@/constants/Theme';
 import { useQuotation } from '@/contexts/QuotationContext';
 import { useToast } from '@/hooks/useToast';
-import { Address, Client } from '@/types';
+import { Client, ClientAddress } from '@/types';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
-  FlatList,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View
+    ActivityIndicator,
+    FlatList,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -52,7 +52,7 @@ export default function Step1Screen() {
   const [clientQuery, setClientQuery] = useState('');
   const [clients, setClients] = useState<Client[]>([]);
   const [clientLoading, setClientLoading] = useState(false);
-  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [addresses, setAddresses] = useState<ClientAddress[]>([]);
 
   // Aplicar debounce na busca
   const debouncedQuery = useDebounce(clientQuery, 300);
@@ -97,11 +97,7 @@ export default function Step1Screen() {
         setClients(uniqueResults as Client[] || []);
       } catch (error) {
         console.error('Erro ao buscar clientes:', error);
-        showToast({
-          type: 'error',
-          title: 'Erro',
-          message: 'Não foi possível buscar os clientes',
-        });
+        showToast('Não foi possível buscar os clientes');
       } finally {
         setClientLoading(false);
       }
@@ -128,7 +124,7 @@ export default function Step1Screen() {
 
         if (error) throw error;
         console.log('Endereços encontrados:', data?.length || 0);
-        setAddresses(data as Address[] || []);
+        setAddresses(data as ClientAddress[] || []);
 
         // Selecionar endereço padrão se não houver um selecionado
         if (!quotation.selectedAddressId) {
@@ -143,11 +139,7 @@ export default function Step1Screen() {
         }
       } catch (error) {
         console.error('Erro ao carregar endereços:', error);
-        showToast({
-          type: 'error',
-          title: 'Erro',
-          message: 'Não foi possível carregar os endereços',
-        });
+        showToast('Não foi possível carregar os endereços');
       }
     };
 
@@ -167,17 +159,13 @@ export default function Step1Screen() {
       nextStep();
       router.push('/budgets/steps/step2');
     } else {
-      showToast({
-        type: 'error',
-        title: 'Erro',
-        message: 'Selecione um cliente e um endereço para continuar',
-      });
+      showToast('Selecione um cliente e um endereço para continuar');
     }
   }, [canProceedToStep, nextStep, router, showToast]);
 
   // Formatar endereço para exibição
-  const formatAddress = useCallback((address: any) => {
-    return `${address.street}, ${address.number || 'S/N'}${address.complement ? ` - ${address.complement}` : ''}, ${address.neighborhood}, ${address.city}/${address.state}`;
+  const formatAddress = useCallback((address: ClientAddress) => {
+    return `${address.street}, ${address.house_number || 'S/N'}${address.complement ? ` - ${address.complement}` : ''}, ${address.neighborhood}, ${address.city}/${address.state}`;
   }, []);
 
   // Ir para tela de cadastro de cliente
@@ -188,11 +176,7 @@ export default function Step1Screen() {
   // Ir para tela de cadastro de endereço
   const handleNewAddress = useCallback(() => {
     if (!quotation.client) {
-      showToast({
-        type: 'error',
-        title: 'Erro',
-        message: 'Selecione um cliente primeiro',
-      });
+      showToast('Selecione um cliente primeiro');
       return;
     }
     router.push(`/clients/address-new?client_id=${quotation.client.id}`);
@@ -204,13 +188,21 @@ export default function Step1Screen() {
     { title: 'Resumo', subtitle: 'Finalização', icon: 'document-text' as keyof typeof Ionicons.glyphMap },
   ];
 
+  const progressComponent = (
+    <View style={{ flex: 1 }}>
+      <ProgressSteps current={1} steps={progressSteps} />
+    </View>
+  );
+
   return (
     <View style={styles.container}>
       <SafeAreaView edges={['top']} style={{ backgroundColor: Theme.colors.primary }}>
-        <Header title="Orçamento - Cliente" showBackButton />
+        <Header 
+          titleComponent={progressComponent}
+          showBackButton 
+          showNotifications={false}
+        />
       </SafeAreaView>
-
-      <ProgressSteps current={1} steps={progressSteps} />
 
       <ScrollView style={styles.content} contentContainerStyle={styles.contentContainer}>
         <View style={styles.section}>
@@ -373,7 +365,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Theme.colors.card,
+    backgroundColor: Theme.colors.backgroundSecondary,
     borderRadius: 8,
     paddingHorizontal: 12,
     marginRight: 8,
@@ -399,7 +391,7 @@ const styles = StyleSheet.create({
     marginVertical: 16,
   },
   clientItem: {
-    backgroundColor: Theme.colors.card,
+    backgroundColor: Theme.colors.backgroundSecondary,
     padding: 16,
     borderRadius: 8,
     marginBottom: 8,
@@ -420,7 +412,7 @@ const styles = StyleSheet.create({
     marginVertical: 16,
   },
   selectedClientCard: {
-    backgroundColor: Theme.colors.card,
+    backgroundColor: Theme.colors.backgroundSecondary,
     borderRadius: 8,
     padding: 16,
     flexDirection: 'row',
@@ -453,7 +445,7 @@ const styles = StyleSheet.create({
   addressItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Theme.colors.card,
+    backgroundColor: Theme.colors.backgroundSecondary,
     borderRadius: 8,
     padding: 16,
     marginBottom: 8,
@@ -530,7 +522,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   nextButtonDisabled: {
-    backgroundColor: Theme.colors.disabled,
+    backgroundColor: Theme.colors.neutralMuted,
   },
   nextButtonText: {
     color: '#fff',

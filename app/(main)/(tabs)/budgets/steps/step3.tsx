@@ -1,13 +1,14 @@
+import ClientInfoHeader from '@/components/ClientInfoHeader';
 import Header from '@/components/Header';
 import ProgressSteps from '@/components/ProgressSteps';
 import { supabase } from '@/config/supabase';
 import { Theme } from '@/constants/Theme';
 import { useQuotation } from '@/contexts/QuotationContext';
-import { BudgetItemDraft } from '@/types';
+import { BudgetItemDraft, ClientAddress } from '@/types';
 import { Ionicons } from '@expo/vector-icons';
 import * as Print from 'expo-print';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -306,19 +307,49 @@ ${quotation.notes ? `\n*Observações:*\n${quotation.notes}` : ''}
     { title: 'Resumo', subtitle: 'Finalização', icon: 'document-text' as keyof typeof Ionicons.glyphMap },
   ];
 
-  const renderClientInfo = () => (
-    <View style={styles.clientInfo}>
-      <View style={styles.clientAvatar}>
-        <Text style={styles.clientAvatarText}>
-          {quotation.client!.name.charAt(0).toUpperCase()}
-        </Text>
-      </View>
-      <View style={styles.clientDetails}>
-        <Text style={styles.clientName}>{quotation.client!.name}</Text>
-        <Text style={styles.clientAddress}>Endereço selecionado</Text>
-      </View>
+  const progressComponent = (
+    <View style={{ flex: 1 }}>
+      <ProgressSteps current={3} steps={progressSteps} />
     </View>
   );
+
+  // Buscar o endereço selecionado
+  const [selectedAddress, setSelectedAddress] = useState<ClientAddress | null>(null);
+
+  useEffect(() => {
+    if (!quotation.client || !quotation.selectedAddressId) {
+      setSelectedAddress(null);
+      return;
+    }
+
+    const loadSelectedAddress = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('client_addresses')
+          .select('*')
+          .eq('id', quotation.selectedAddressId)
+          .single();
+
+        if (error) throw error;
+        setSelectedAddress(data as ClientAddress);
+      } catch (error) {
+        console.error('Erro ao carregar endereço:', error);
+        setSelectedAddress(null);
+      }
+    };
+
+    loadSelectedAddress();
+  }, [quotation.client, quotation.selectedAddressId]);
+
+  const renderClientInfo = () => {
+    if (!quotation.client) return null;
+    
+    return (
+      <View style={styles.clientInfoSection}>
+        <ClientInfoHeader client={quotation.client} address={selectedAddress} />
+      </View>
+    );
+  };
 
   const renderProductItem = ({ item, index }: { item: BudgetItemDraft; index: number }) => (
     <View style={styles.productItem}>
@@ -350,12 +381,11 @@ ${quotation.notes ? `\n*Observações:*\n${quotation.notes}` : ''}
   return (
     <SafeAreaView style={styles.container}>
       <Header 
-        title="Novo Orçamento" 
+        titleComponent={progressComponent}
         showBackButton 
-        onBackPress={() => router.back()} 
+        onBackPress={() => router.back()}
+        showNotifications={false}
       />
-      
-      <ProgressSteps current={3} steps={progressSteps} />
       
       {renderClientInfo()}
       
@@ -529,6 +559,10 @@ ${quotation.notes ? `\n*Observações:*\n${quotation.notes}` : ''}
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.colors.background },
+  clientInfoSection: {
+    backgroundColor: Theme.colors.primary,
+    paddingBottom: 8,
+  },
   
   clientInfo: {
     flexDirection: 'row',

@@ -1,27 +1,28 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import ClientInfoHeader from '@/components/ClientInfoHeader';
+import Header from '@/components/Header';
+import ProgressSteps from '@/components/ProgressSteps';
+import { supabase } from '@/config/supabase';
+import { Theme } from '@/constants/Theme';
+import { useQuotation } from '@/contexts/QuotationContext';
+import { useToast } from '@/hooks/useToast';
+import { BudgetItemDraft, ClientAddress } from '@/types';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   Modal,
-  TextInput,
   ScrollView,
-  ActivityIndicator,
-  Alert,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { Theme } from '@/constants/Theme';
-import { useQuotation } from '@/contexts/QuotationContext';
-import { supabase } from '@/config/supabase';
-import { useToast } from '@/hooks/useToast';
-import Header from '@/components/Header';
-import ProgressSteps from '@/components/ProgressSteps';
-import { BudgetItemDraft } from '@/types';
 
 interface Product {
   id: string;
@@ -809,13 +810,60 @@ export default function Step2Screen() {
     router.push('/budgets/steps/step1');
   };
 
+  const progressSteps = [
+    { title: 'Cliente', subtitle: 'Concluído', icon: 'checkmark-circle' as keyof typeof Ionicons.glyphMap },
+    { title: 'Produtos', subtitle: 'Escolha', icon: 'cube' as keyof typeof Ionicons.glyphMap },
+    { title: 'Resumo', subtitle: 'Finalização', icon: 'document-text' as keyof typeof Ionicons.glyphMap },
+  ];
+
+  const progressComponent = (
+    <View style={{ flex: 1 }}>
+      <ProgressSteps current={2} steps={progressSteps} />
+    </View>
+  );
+
+  // Buscar o endereço selecionado
+  const [selectedAddress, setSelectedAddress] = useState<ClientAddress | null>(null);
+
+  useEffect(() => {
+    if (!quotation.client || !quotation.selectedAddressId) {
+      setSelectedAddress(null);
+      return;
+    }
+
+    const loadSelectedAddress = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('client_addresses')
+          .select('*')
+          .eq('id', quotation.selectedAddressId)
+          .single();
+
+        if (error) throw error;
+        setSelectedAddress(data as ClientAddress);
+      } catch (error) {
+        console.error('Erro ao carregar endereço:', error);
+        setSelectedAddress(null);
+      }
+    };
+
+    loadSelectedAddress();
+  }, [quotation.client, quotation.selectedAddressId]);
+
   return (
     <SafeAreaView style={styles.container}>
-      <Header title="Novo Orçamento" showBackButton onBackPress={handleBack} />
+      <Header 
+        titleComponent={progressComponent}
+        showBackButton 
+        onBackPress={handleBack}
+        showNotifications={false}
+      />
       
-      <ProgressSteps currentStep={1} />
-      
-      {renderClientInfo()}
+      {quotation.client && (
+        <View style={styles.clientInfoSection}>
+          <ClientInfoHeader client={quotation.client} address={selectedAddress} />
+        </View>
+      )}
       
       <View style={styles.searchContainer}>
         <Ionicons name="search" size={20} color={Theme.colors.textSecondary} />
@@ -916,53 +964,16 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Theme.colors.background,
   },
-  content: {
-    flex: 1,
-    paddingHorizontal: 16,
-  },
-  clientInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: Theme.colors.card,
-    marginBottom: 12,
-  },
-  clientAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  clientInfoSection: {
     backgroundColor: Theme.colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  clientAvatarText: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  clientDetails: {
-    flex: 1,
-  },
-  clientName: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: Theme.colors.text,
-  },
-  clientAddress: {
-    fontSize: 14,
-    color: Theme.colors.textSecondary,
+    paddingBottom: 8,
   },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Theme.colors.card,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    marginHorizontal: 16,
-    marginBottom: 16,
-    height: 44,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: Theme.colors.backgroundSecondary,
   },
   searchInput: {
     flex: 1,
@@ -977,51 +988,51 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 12,
-    fontSize: 16,
     color: Theme.colors.textSecondary,
+  },
+  content: {
+    flex: 1,
+    flexDirection: 'row',
   },
   catalogContainer: {
     flex: 1,
-    marginBottom: 16,
   },
   sectionTitle: {
     fontSize: 18,
     fontWeight: 'bold',
     color: Theme.colors.text,
-    marginBottom: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   categorySection: {
-    marginBottom: 16,
+    marginBottom: 20,
   },
   categoryTitle: {
     fontSize: 16,
     fontWeight: '600',
     color: Theme.colors.text,
+    paddingHorizontal: 16,
     marginBottom: 8,
   },
   productList: {
-    paddingRight: 16,
+    paddingHorizontal: 12,
   },
   productCard: {
-    width: 160,
-    backgroundColor: Theme.colors.card,
+    backgroundColor: Theme.colors.backgroundSecondary,
     borderRadius: 8,
-    marginRight: 12,
-    padding: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
+    marginHorizontal: 4,
+    marginBottom: 8,
+    padding: 12,
+    width: 140,
+    ...Theme.shadows.small,
   },
   productImageContainer: {
     width: '100%',
-    height: 100,
-    borderRadius: 4,
+    height: 80,
+    borderRadius: 6,
     overflow: 'hidden',
-    backgroundColor: '#f0f0f0',
-    justifyContent: 'center',
-    alignItems: 'center',
+    marginBottom: 8,
+    backgroundColor: Theme.colors.backgroundTertiary,
   },
   productImage: {
     width: '100%',
@@ -1033,40 +1044,38 @@ const styles = StyleSheet.create({
     height: '100%',
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#f0f0f0',
+    backgroundColor: Theme.colors.backgroundTertiary,
   },
   productInfo: {
-    marginTop: 8,
+    flex: 1,
   },
   productName: {
     fontSize: 14,
     fontWeight: '500',
     color: Theme.colors.text,
     marginBottom: 4,
-    height: 40,
+    lineHeight: 18,
   },
   productPrice: {
-    fontSize: 14,
-    fontWeight: 'bold',
+    fontSize: 12,
     color: Theme.colors.primary,
+    fontWeight: '600',
   },
   addButtonContainer: {
     position: 'absolute',
     top: 8,
     right: 8,
+    alignItems: 'center',
   },
   addButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    backgroundColor: Theme.colors.backgroundSecondary,
+    borderRadius: 20,
+    width: 36,
+    height: 36,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    elevation: 3,
+    borderWidth: 1,
+    borderColor: Theme.colors.primary,
   },
   quantityBadge: {
     position: 'absolute',
@@ -1074,7 +1083,7 @@ const styles = StyleSheet.create({
     right: -6,
     backgroundColor: Theme.colors.primary,
     borderRadius: 10,
-    width: 20,
+    minWidth: 20,
     height: 20,
     justifyContent: 'center',
     alignItems: 'center',
@@ -1085,17 +1094,19 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   selectedItemsContainer: {
-    flex: 1,
-    backgroundColor: Theme.colors.card,
-    borderRadius: 8,
-    padding: 16,
-    marginBottom: 16,
+    width: 300,
+    backgroundColor: Theme.colors.backgroundSecondary,
+    borderLeftWidth: 1,
+    borderLeftColor: Theme.colors.border,
   },
   selectedItemsHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: Theme.colors.border,
   },
   itemCount: {
     fontSize: 14,
@@ -1103,17 +1114,20 @@ const styles = StyleSheet.create({
   },
   selectedItemsList: {
     flex: 1,
+    paddingHorizontal: 16,
+    paddingTop: 8,
   },
   selectedItemCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0, 0, 0, 0.05)',
+    backgroundColor: Theme.colors.backgroundSecondary,
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
   },
   selectedItemInfo: {
     flex: 1,
+    marginBottom: 8,
   },
   selectedItemName: {
     fontSize: 14,
@@ -1127,66 +1141,68 @@ const styles = StyleSheet.create({
   },
   selectedItemActions: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
   },
   selectedItemPrice: {
     fontSize: 14,
-    fontWeight: 'bold',
+    fontWeight: '600',
     color: Theme.colors.primary,
-    marginRight: 12,
   },
   removeItemButton: {
     padding: 4,
   },
-  totalContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 16,
-    paddingTop: 16,
+    padding: 32,
+  },
+  emptyText: {
+    fontSize: 16,
+    color: Theme.colors.textSecondary,
+    textAlign: 'center',
+    marginTop: 12,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: Theme.colors.textTertiary,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  totalContainer: {
+    padding: 16,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0, 0, 0, 0.05)',
+    borderTopColor: Theme.colors.border,
+    backgroundColor: Theme.colors.backgroundSecondary,
   },
   totalLabel: {
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '600',
     color: Theme.colors.text,
   },
   totalValue: {
     fontSize: 18,
     fontWeight: 'bold',
     color: Theme.colors.primary,
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-  emptyText: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: Theme.colors.textSecondary,
-    marginTop: 12,
-  },
-  emptySubtext: {
-    fontSize: 14,
-    color: Theme.colors.textSecondary,
     marginTop: 4,
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     padding: 16,
-    backgroundColor: Theme.colors.card,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0, 0, 0, 0.05)',
+    borderTopColor: Theme.colors.border,
+    backgroundColor: Theme.colors.backgroundSecondary,
   },
   backButton: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
   },
   backButtonText: {
     marginLeft: 8,
@@ -1196,44 +1212,45 @@ const styles = StyleSheet.create({
   nextButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Theme.colors.primary,
     paddingVertical: 12,
-    paddingHorizontal: 24,
+    paddingHorizontal: 20,
+    backgroundColor: Theme.colors.primary,
     borderRadius: 8,
   },
   nextButtonDisabled: {
-    backgroundColor: Theme.colors.textSecondary,
-    opacity: 0.6,
+    backgroundColor: Theme.colors.neutralMuted,
   },
   nextButtonText: {
     marginRight: 8,
     fontSize: 16,
-    fontWeight: '500',
+    fontWeight: '600',
     color: '#fff',
   },
+  // Modal styles
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   modalContent: {
-    backgroundColor: Theme.colors.background,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 16,
+    backgroundColor: Theme.colors.backgroundSecondary,
+    borderRadius: 12,
+    padding: 20,
+    width: '90%',
+    maxWidth: 400,
     maxHeight: '80%',
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 20,
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: 'bold',
+    fontWeight: '600',
     color: Theme.colors.text,
-    flex: 1,
   },
   modalLabel: {
     fontSize: 16,
@@ -1242,141 +1259,27 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   modalInput: {
-    backgroundColor: Theme.colors.card,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
     borderRadius: 8,
     padding: 12,
     fontSize: 16,
-    marginBottom: 16,
-  },
-  quickWeightOptions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginBottom: 16,
-  },
-  quickWeightButton: {
-    backgroundColor: Theme.colors.card,
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    margin: 4,
-  },
-  quickWeightText: {
-    fontSize: 14,
     color: Theme.colors.text,
-  },
-  quickQuantityOptions: {
-    flexDirection: 'row',
+    backgroundColor: Theme.colors.backgroundSecondary,
     marginBottom: 16,
-  },
-  quickQuantityButton: {
-    backgroundColor: Theme.colors.card,
-    borderRadius: 8,
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-    margin: 4,
-  },
-  quickQuantityText: {
-    fontSize: 16,
-    color: Theme.colors.text,
   },
   modalButton: {
     backgroundColor: Theme.colors.primary,
     borderRadius: 8,
     paddingVertical: 14,
     alignItems: 'center',
-    marginTop: 16,
   },
   modalButtonDisabled: {
-    backgroundColor: Theme.colors.textSecondary,
-    opacity: 0.6,
+    backgroundColor: Theme.colors.neutralMuted,
   },
   modalButtonText: {
-    fontSize: 16,
-    fontWeight: '500',
     color: '#fff',
-  },
-  comboProductList: {
-    maxHeight: 300,
-  },
-  comboProductItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(0, 0, 0, 0.05)',
-  },
-  comboProductName: {
-    fontSize: 16,
-    color: Theme.colors.text,
-    flex: 1,
-  },
-  comboQuantityControl: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  comboQuantityButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Theme.colors.card,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  comboQuantityText: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: Theme.colors.text,
-    width: 40,
-    textAlign: 'center',
-  },
-  builderGroupsList: {
-    maxHeight: 300,
-  },
-  builderGroup: {
-    marginBottom: 16,
-  },
-  builderGroupTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: Theme.colors.text,
-    marginBottom: 8,
-  },
-  builderGroupLimit: {
-    fontWeight: 'normal',
-    fontSize: 14,
-    color: Theme.colors.textSecondary,
-  },
-  builderOption: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    marginBottom: 8,
-    backgroundColor: Theme.colors.card,
-  },
-  builderOptionSelected: {
-    backgroundColor: `${Theme.colors.primary}20`,
-  },
-  builderOptionName: {
-    fontSize: 16,
-    color: Theme.colors.text,
-    flex: 1,
-  },
-  builderCheckbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: Theme.colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  builderCheckboxSelected: {
-    backgroundColor: Theme.colors.primary,
   },
 });
