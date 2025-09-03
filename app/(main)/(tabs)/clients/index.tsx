@@ -3,6 +3,7 @@ import SideMenu from '@/components/SideMenu';
 import Toast from '@/components/Toast';
 import { supabase } from '@/config/supabase';
 import { Theme } from '@/constants/Theme';
+import { useNotifications } from '@/hooks/useNotifications';
 import { useToast } from '@/hooks/useToast';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -31,6 +32,7 @@ interface Client {
 
 export default function ClientsScreen() {
   const router = useRouter();
+  const { count: notificationsCount } = useNotifications();
   const [sideMenuVisible, setSideMenuVisible] = useState(false);
   const [clients, setClients] = useState<Client[]>([]);
   const [filteredClients, setFilteredClients] = useState<Client[]>([]);
@@ -210,7 +212,7 @@ export default function ClientsScreen() {
         <Header
           title="Clientes"
           onMenuPress={() => setSideMenuVisible(true)}
-          notificationsCount={3}
+          notificationsCount={notificationsCount}
         />
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={Theme.colors.primary} />
@@ -225,7 +227,7 @@ export default function ClientsScreen() {
       <Header
         title="Clientes"
         onMenuPress={() => setSideMenuVisible(true)}
-        notificationsCount={3}
+        notificationsCount={notificationsCount}
       />
 
       <View style={styles.content}>

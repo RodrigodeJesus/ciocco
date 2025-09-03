@@ -3,6 +3,7 @@ import SideMenu from '@/components/SideMenu';
 import Toast from '@/components/Toast';
 import { supabase } from '@/config/supabase';
 import { Theme } from '@/constants/Theme';
+import { useNotifications } from '@/hooks/useNotifications';
 import { useToast } from '@/hooks/useToast';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -25,6 +26,7 @@ interface Product {
 export default function ProductsListScreen() {
   console.log('[ProductsList] Tela de listagem de produtos iniciada');
   const router = useRouter();
+  const { count: notificationsCount } = useNotifications();
   const { toast, hideToast } = useToast();
   const [sideMenuVisible, setSideMenuVisible] = useState(false);
   const [search, setSearch] = useState('');
@@ -104,7 +106,7 @@ export default function ProductsListScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <Header title="Produtos" onMenuPress={() => setSideMenuVisible(true)} notificationsCount={3} />
+        <Header title="Produtos" onMenuPress={() => setSideMenuVisible(true)} notificationsCount={notificationsCount} />
         <View style={styles.center}><ActivityIndicator color={Theme.colors.primary} /></View>
       </SafeAreaView>
     );
@@ -112,7 +114,7 @@ export default function ProductsListScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <Header title="Produtos" onMenuPress={() => setSideMenuVisible(true)} notificationsCount={3} />
+      <Header title="Produtos" onMenuPress={() => setSideMenuVisible(true)} notificationsCount={notificationsCount} />
       <View style={styles.content}>
         <View style={styles.searchBox}>
           <Ionicons name="search" size={18} color={Theme.colors.textSecondary} />

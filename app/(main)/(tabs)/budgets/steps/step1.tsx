@@ -1,11 +1,11 @@
 import Header from '@/components/Header';
-import ProgressSteps from '@/components/ProgressSteps';
 import { supabase } from '@/config/supabase';
 import { Theme } from '@/constants/Theme';
 import { useQuotation } from '@/contexts/QuotationContext';
 import { useToast } from '@/hooks/useToast';
 import { Client, ClientAddress } from '@/types';
 import { Ionicons } from '@expo/vector-icons';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -44,6 +44,8 @@ export default function Step1Screen() {
     quotation,
     setClient,
     setSelectedAddressId,
+    setDeliveryDate,
+    setDeliveryTime,
     nextStep,
     canProceedToStep,
   } = useQuotation();
@@ -53,6 +55,21 @@ export default function Step1Screen() {
   const [clients, setClients] = useState<Client[]>([]);
   const [clientLoading, setClientLoading] = useState(false);
   const [addresses, setAddresses] = useState<ClientAddress[]>([]);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  
+  // Estados para date/time picker
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [tempDate, setTempDate] = useState<Date>(() => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return tomorrow;
+  });
+  const [tempTime, setTempTime] = useState<Date>(() => {
+    const defaultTime = new Date();
+    defaultTime.setHours(14, 0, 0, 0);
+    return defaultTime;
+  });
 
   // Aplicar debounce na busca
   const debouncedQuery = useDebounce(clientQuery, 300);
@@ -114,6 +131,11 @@ export default function Step1Screen() {
     }
 
     const loadAddresses = async () => {
+      if (!quotation.client?.id) {
+        setAddresses([]);
+        return;
+      }
+      
       try {
         console.log('Carregando endereços para o cliente:', quotation.client.id);
         const { data, error } = await supabase
@@ -182,23 +204,76 @@ export default function Step1Screen() {
     router.push(`/clients/address-new?client_id=${quotation.client.id}`);
   }, [quotation.client, router, showToast]);
 
-  const progressSteps = [
-    { title: 'Cliente', subtitle: 'Seleção', icon: 'person' as keyof typeof Ionicons.glyphMap },
-    { title: 'Produtos', subtitle: 'Escolha', icon: 'cube' as keyof typeof Ionicons.glyphMap },
-    { title: 'Resumo', subtitle: 'Finalização', icon: 'document-text' as keyof typeof Ionicons.glyphMap },
-  ];
+  // Formatação e validação de data e horário
+  const formatDateForDisplay = (dateString: string | null) => {
+    if (!dateString) return '';
+    // Converte YYYY-MM-DD para DD/MM/YYYY
+    const parts = dateString.split('-');
+    if (parts.length === 3) {
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return dateString;
+  };
 
-  const progressComponent = (
-    <View style={{ flex: 1 }}>
-      <ProgressSteps current={1} steps={progressSteps} />
-    </View>
-  );
+  const formatTimeForDisplay = (timeString: string | null) => {
+    return timeString || '';
+  };
+
+  const handleDatePress = () => {
+    // Inicializar com data atual ou data selecionada
+    let initialDate;
+    if (quotation.deliveryDate) {
+      const [year, month, day] = quotation.deliveryDate.split('-').map(Number);
+      initialDate = new Date(year, month - 1, day);
+    } else {
+      initialDate = new Date();
+      initialDate.setDate(initialDate.getDate() + 1);
+    }
+    setTempDate(initialDate);
+    setShowDatePicker(true);
+  };
+
+  const handleTimePress = () => {
+    // Inicializar com horário atual ou horário selecionado
+    let initialTime;
+    if (quotation.deliveryTime) {
+      const [hours, minutes] = quotation.deliveryTime.split(':').map(Number);
+      initialTime = new Date();
+      initialTime.setHours(hours, minutes, 0, 0);
+    } else {
+      initialTime = new Date();
+      initialTime.setHours(14, 0, 0, 0); // 14:00 como padrão
+    }
+    setTempTime(initialTime);
+    setShowTimePicker(true);
+  };
+
+  const handleDateChange = (event: any, selectedDate?: Date) => {
+    setShowDatePicker(false);
+    if (event.type === 'set' && selectedDate) {
+      const year = selectedDate.getFullYear();
+      const month = String(selectedDate.getMonth() + 1).padStart(2, '0');
+      const day = String(selectedDate.getDate()).padStart(2, '0');
+      const dateString = `${year}-${month}-${day}`;
+      setDeliveryDate(dateString);
+    }
+  };
+
+  const handleTimeChange = (event: any, selectedTime?: Date) => {
+    setShowTimePicker(false);
+    if (event.type === 'set' && selectedTime) {
+      const hours = String(selectedTime.getHours()).padStart(2, '0');
+      const minutes = String(selectedTime.getMinutes()).padStart(2, '0');
+      const timeString = `${hours}:${minutes}`;
+      setDeliveryTime(timeString);
+    }
+  };
 
   return (
     <View style={styles.container}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: Theme.colors.primary }}>
+      <SafeAreaView edges={['top']} style={{ backgroundColor: '#FFFFFF' }}>
         <Header 
-          titleComponent={progressComponent}
+          title="Novo Orçamento"
           showBackButton 
           showNotifications={false}
         />
@@ -229,14 +304,19 @@ export default function Step1Screen() {
             // Busca de cliente
             <View>
               <View style={styles.searchContainer}>
-                <View style={styles.searchInputContainer}>
+                <View style={[
+                  styles.searchInputContainer,
+                  isSearchFocused && styles.searchInputContainerFocused
+                ]}>
                   <Ionicons name="search" size={20} color={Theme.colors.textSecondary} style={styles.searchIcon} />
                   <TextInput
                     style={styles.searchInput}
-                    placeholder="Buscar cliente por nome ou telefone"
+                    placeholder="Buscar por nome ou telefone"
                     placeholderTextColor={Theme.colors.textSecondary}
                     value={clientQuery}
                     onChangeText={setClientQuery}
+                    onFocus={() => setIsSearchFocused(true)}
+                    onBlur={() => setIsSearchFocused(false)}
                   />
                 </View>
                 <TouchableOpacity 
@@ -317,6 +397,69 @@ export default function Step1Screen() {
             </TouchableOpacity>
           </View>
         )}
+
+        {quotation.client && quotation.selectedAddressId && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Data e Horário de Entrega</Text>
+            
+            <View style={styles.dateTimeContainer}>
+              <View style={styles.dateContainer}>
+                <Text style={styles.inputLabel}>Data de Entrega</Text>
+                <TouchableOpacity 
+                  style={styles.dateInputContainer}
+                  onPress={handleDatePress}
+                >
+                  <Ionicons name="calendar-outline" size={20} color={Theme.colors.textSecondary} />
+                  <Text style={[
+                    styles.dateTimeText,
+                    !quotation.deliveryDate && styles.placeholderText
+                  ]}>
+                    {quotation.deliveryDate ? formatDateForDisplay(quotation.deliveryDate) : 'Selecione a data'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              
+              <View style={styles.timeContainer}>
+                <Text style={styles.inputLabel}>Horário</Text>
+                <TouchableOpacity 
+                  style={styles.timeInputContainer}
+                  onPress={handleTimePress}
+                >
+                  <Ionicons name="time-outline" size={20} color={Theme.colors.textSecondary} />
+                  <Text style={[
+                    styles.dateTimeText,
+                    !quotation.deliveryTime && styles.placeholderText
+                  ]}>
+                    {quotation.deliveryTime ? formatTimeForDisplay(quotation.deliveryTime) : 'Selecione o horário'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+                
+            {/* Date Picker */}
+            {showDatePicker && (
+              <DateTimePicker
+                key="date-picker"
+                value={tempDate}
+                mode="date"
+                display="default"
+                onChange={handleDateChange}
+                minimumDate={new Date()}
+              />
+            )}
+                
+            {/* Time Picker */}
+            {showTimePicker && (
+              <DateTimePicker
+                key="time-picker"
+                value={tempTime}
+                mode="time"
+                display="default"
+                onChange={handleTimeChange}
+              />
+            )}
+          </View>
+        )}
       </ScrollView>
 
       <View style={styles.footer}>
@@ -366,9 +509,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Theme.colors.backgroundSecondary,
-    borderRadius: 8,
+    borderRadius: Theme.borderRadius.md,
     paddingHorizontal: 12,
     marginRight: 8,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  searchInputContainerFocused: {
+    borderColor: '#333333',
   },
   searchIcon: {
     marginRight: 8,
@@ -383,7 +531,7 @@ const styles = StyleSheet.create({
     backgroundColor: Theme.colors.primary,
     width: 48,
     height: 48,
-    borderRadius: 8,
+    borderRadius: Theme.borderRadius.md,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -507,6 +655,52 @@ const styles = StyleSheet.create({
     color: Theme.colors.secondary,
     fontWeight: '500',
     marginLeft: 8,
+  },
+  dateTimeContainer: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  dateContainer: {
+    flex: 1,
+  },
+  timeContainer: {
+    flex: 1,
+  },
+  inputLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: Theme.colors.text,
+    marginBottom: 8,
+  },
+  dateInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Theme.colors.backgroundSecondary,
+    borderRadius: Theme.borderRadius.md,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  timeInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Theme.colors.backgroundSecondary,
+    borderRadius: Theme.borderRadius.md,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  dateTimeText: {
+    flex: 1,
+    height: 48,
+    color: Theme.colors.text,
+    fontSize: 16,
+    marginLeft: 8,
+    lineHeight: 48,
+    textAlignVertical: 'center',
+  },
+  placeholderText: {
+    color: Theme.colors.textSecondary,
   },
   footer: {
     padding: 16,

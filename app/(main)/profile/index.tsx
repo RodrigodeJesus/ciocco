@@ -60,7 +60,7 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Theme.colors.background, paddingHorizontal: Theme.spacing.lg },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: Theme.spacing.lg },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: Theme.spacing.lg, backgroundColor: '#FFFFFF' },
   title: { fontSize: 24, fontWeight: 'bold', color: Theme.colors.text },
   burger: { padding: 8 },
   burgerLine: { width: 24, height: 2, backgroundColor: Theme.colors.text, marginVertical: 2, borderRadius: 2 },

@@ -333,7 +333,7 @@ export default function NewProductScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.colors.background },
-  safeArea: { backgroundColor: '#000' },
+  safeArea: { backgroundColor: '#FFFFFF' },
   content: { flex: 1 },
   section: { fontWeight: '700', color: Theme.colors.text, marginBottom: 8, marginTop: 12 },
   

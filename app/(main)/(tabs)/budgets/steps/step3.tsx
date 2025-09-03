@@ -1,9 +1,11 @@
 import ClientInfoHeader from '@/components/ClientInfoHeader';
 import Header from '@/components/Header';
-import ProgressSteps from '@/components/ProgressSteps';
+import Toast from '@/components/Toast';
 import { supabase } from '@/config/supabase';
 import { Theme } from '@/constants/Theme';
 import { useQuotation } from '@/contexts/QuotationContext';
+import { useToast } from '@/hooks/useToast';
+import { notificationService } from '@/services/notifications';
 import { BudgetItemDraft, ClientAddress } from '@/types';
 import { Ionicons } from '@expo/vector-icons';
 import * as Print from 'expo-print';
@@ -25,6 +27,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function Step3Screen() {
   const router = useRouter();
+  const { showSuccess, showError, toast, hideToast } = useToast();
   const {
     quotation,
     setDiscount,
@@ -46,6 +49,7 @@ export default function Step3Screen() {
   const [saving, setSaving] = useState(false);
   const [sharingLoading, setSharingLoading] = useState(false);
   const [printingLoading, setPrintingLoading] = useState(false);
+  const [selectedAddress, setSelectedAddress] = useState<ClientAddress | null>(null);
   
   // Verificar se pode acessar este passo
   useEffect(() => {
@@ -63,6 +67,32 @@ export default function Step3Screen() {
     setDeliveryFeeInput(quotation.deliveryFee.toString());
     setNotesInput(quotation.notes || '');
   }, [quotation]);
+
+  // Carregar endereço selecionado
+  useEffect(() => {
+    const loadSelectedAddress = async () => {
+      if (!quotation.client || !quotation.selectedAddressId) {
+        setSelectedAddress(null);
+        return;
+      }
+
+      try {
+        const { data, error } = await supabase
+          .from('client_addresses')
+          .select('*')
+          .eq('id', quotation.selectedAddressId)
+          .single();
+
+        if (error) throw error;
+        setSelectedAddress(data as ClientAddress);
+      } catch (error) {
+        console.error('Erro ao carregar endereço:', error);
+        setSelectedAddress(null);
+      }
+    };
+
+    loadSelectedAddress();
+  }, [quotation.client, quotation.selectedAddressId]);
 
   const handleDiscountChange = (value: string) => {
     setDiscountInput(value);
@@ -88,167 +118,314 @@ export default function Step3Screen() {
     }).format(value);
   };
 
-  const handleSaveQuotation = async () => {
+  // Função auxiliar para salvar orçamento no banco - reutilizável para salvar, compartilhar e imprimir
+  const generateOrderCode = async (): Promise<string> => {
+    try {
+      const now = new Date();
+      const day = String(now.getDate()).padStart(2, '0');
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const year = String(now.getFullYear()).slice(-2);
+      const datePrefix = `OC${day}${month}${year}`;
+      
+      // Buscar o último orçamento do dia para gerar o sequencial
+      const startOfDay = new Date(now);
+      startOfDay.setHours(0, 0, 0, 0);
+      const endOfDay = new Date(now);
+      endOfDay.setHours(23, 59, 59, 999);
+      
+      const { data, error } = await supabase
+        .from('budgets')
+        .select('order_code')
+        .gte('created_at', startOfDay.toISOString())
+        .lte('created_at', endOfDay.toISOString())
+        .like('order_code', `${datePrefix}%`)
+        .order('created_at', { ascending: false })
+        .limit(1);
+      
+      if (error) {
+        console.error('Erro ao buscar último código:', error);
+        // Fallback: usar sequencial 001 se der erro
+        return `${datePrefix}001`;
+      }
+      
+      let sequencial = 1;
+      if (data && data.length > 0 && data[0].order_code) {
+        // Extrair o sequencial do último código (3 últimos dígitos)
+        const lastCode = data[0].order_code;
+        const lastSequencial = parseInt(lastCode.slice(-3));
+        sequencial = lastSequencial + 1;
+      }
+      
+      const sequencialStr = String(sequencial).padStart(3, '0');
+      return `${datePrefix}${sequencialStr}`;
+    } catch (error) {
+      console.error('Erro ao gerar código do orçamento:', error);
+      // Fallback: gerar código simples
+      const now = new Date();
+      const day = String(now.getDate()).padStart(2, '0');
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const year = String(now.getFullYear()).slice(-2);
+      return `OC${day}${month}${year}001`;
+    }
+  };
+
+  const saveBudgetToDatabase = async (): Promise<string | null> => {
     if (!quotation.client || !quotation.selectedAddressId || quotation.items.length === 0) {
-      Alert.alert(
-        'Dados incompletos',
-        'É necessário selecionar um cliente, um endereço e adicionar produtos ao orçamento.',
-        [{ text: 'OK' }]
-      );
-      return;
+      showError('Dados incompletos para salvar o orçamento.');
+      return null;
     }
 
-    setSaving(true);
     try {
+      // Gerar código do orçamento
+      const orderCode = await generateOrderCode();
+      
+      // Preparar observações com desconto e taxa de entrega
+      let notesWithDetails = quotation.notes || '';
+      
+      const discount = getTotalDiscount();
+      const deliveryFee = getTotalDeliveryFee();
+      const subtotal = getSubtotal();
+      
+      if (discount > 0 || deliveryFee > 0) {
+        const detailsArray = [];
+        detailsArray.push(`Subtotal: ${formatCurrency(subtotal)}`);
+        
+        if (discount > 0) {
+          detailsArray.push(`Desconto: -${formatCurrency(discount)}`);
+        }
+        
+        if (deliveryFee > 0) {
+          detailsArray.push(`Taxa de Entrega: +${formatCurrency(deliveryFee)}`);
+        }
+        
+        detailsArray.push(`Total Final: ${formatCurrency(getTotal())}`);
+        
+        const detailsText = '\n--- DETALHES DO ORÇAMENTO ---\n' + detailsArray.join('\n');
+        notesWithDetails = notesWithDetails ? `${notesWithDetails}\n${detailsText}` : detailsText;
+      }
+      
+      // Preparar snapshots para preservar dados no momento do orçamento
+      const clientSnapshot = {
+        id: quotation.client.id,
+        name: quotation.client.name,
+        whatsapp: quotation.client.whatsapp || null,
+        created_at: quotation.client.createdAt
+      };
+      
+      const addressSnapshot = selectedAddress ? {
+        id: selectedAddress.id,
+        street: selectedAddress.street,
+        house_number: selectedAddress.house_number || null,
+        complement: selectedAddress.complement || null,
+        neighborhood: selectedAddress.neighborhood || null,
+        city: selectedAddress.city,
+        state: selectedAddress.state,
+        zip_code: selectedAddress.zip_code || null
+      } : null;
+      
+      // Get current user for created_by field
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        throw new Error('Usuário não autenticado');
+      }
+
+      // Preparar dados do orçamento incluindo data e horário de entrega
+      const budgetData = {
+        client_id: quotation.client.id,
+        total_amount: getTotal(),
+        discount: getTotalDiscount(),
+        delivery_fee: getTotalDeliveryFee(),
+        notes: notesWithDetails,
+        status: 'pendente',
+        order_code: orderCode,
+        delivery_date: quotation.deliveryDate,
+        delivery_time: quotation.deliveryTime,
+        client_snapshot: clientSnapshot,
+        created_by: user.id,
+        address_snapshot: addressSnapshot
+      };
+
+      console.log('Salvando orçamento com dados:', budgetData);
+
       // Salvar orçamento
       const { data: budget, error: budgetError } = await supabase
         .from('budgets')
-        .insert([{
-          client_id: quotation.client.id,
-          total_amount: getTotal(),
-          discount: getTotalDiscount(),
-          delivery_fee: getTotalDeliveryFee(),
-          notes: quotation.notes,
-          status: 'pendente'
-        }])
+        .insert([budgetData])
         .select('*')
         .single();
 
-      if (budgetError) throw budgetError;
+      if (budgetError) {
+        console.error('Erro ao salvar orçamento:', budgetError);
+        throw budgetError;
+      }
 
-      // Salvar itens do orçamento
-      const budgetItems = quotation.items.map(item => ({
-        budget_id: budget.id,
-        product_id: item.product.id,
-        quantity: item.quantity,
-        unit_price: item.unitPrice,
-        total_price: item.totalPrice,
-        attributes: item.attributes || {}
-      }));
+      if (!budget) {
+        throw new Error('Falha ao criar orçamento no banco de dados');
+      }
+
+      console.log('Orçamento salvo com sucesso, ID:', budget.id, 'Código:', orderCode);
+
+      // Salvar itens do orçamento com customizações e snapshot do produto
+      const budgetItems = quotation.items.map((item, index) => {
+        // Criar snapshot do produto para preservar dados no momento do orçamento
+        const productSnapshot = {
+          id: item.product.id,
+          name: item.product.name,
+          category: (item.product as any).category || null,
+          type: (item.product as any).type,
+          base_price: (item.product as any).base_price || item.unitPrice,
+          product_type: (item.product as any).product_type || 'SIMPLES',
+          combo_capacity: (item.product as any).combo_capacity || null,
+          attributes: (item.product as any).attributes || {},
+          image_url: (item.product as any).image_url || null
+        };
+        
+        const itemAttributes = {
+          ...(item.attributes || {}),
+          // Adicionar informações do orçamento no primeiro item para preservar os dados
+          ...(index === 0 && {
+            budget_details: {
+              subtotal: getSubtotal(),
+              discount: getTotalDiscount(),
+              delivery_fee: getTotalDeliveryFee(),
+              original_notes: quotation.notes,
+              delivery_date: quotation.deliveryDate,
+              delivery_time: quotation.deliveryTime,
+              order_code: orderCode
+            }
+          })
+        };
+        
+        return {
+          budget_id: budget.id,
+          product_id: item.product.id,
+          quantity: item.quantity,
+          unit_price: item.unitPrice,
+          total_price: item.totalPrice,
+          attributes: itemAttributes,
+          combo_selection: item.attributes?.combo_selection || null,
+          product_snapshot: productSnapshot
+        };
+      });
+
+      console.log('Salvando itens do orçamento:', budgetItems.length, 'itens');
 
       const { error: itemsError } = await supabase
         .from('budget_items')
         .insert(budgetItems);
 
-      if (itemsError) throw itemsError;
+      if (itemsError) {
+        console.error('Erro ao salvar itens:', itemsError);
+        // Se falhar ao salvar itens, tentar excluir o orçamento criado
+        await supabase.from('budgets').delete().eq('id', budget.id);
+        throw itemsError;
+      }
 
-      Alert.alert(
-        'Sucesso',
-        'Orçamento salvo com sucesso!',
-        [{ 
-          text: 'OK', 
-          onPress: () => {
-            clearQuotation();
-            router.replace('/(main)/(tabs)/budgets');
-          }
-        }]
-      );
+      console.log('Itens salvos com sucesso!');
+
+      // Criar notificações para usuários com notify_new_budget ativo (após salvar os itens)
+      await createBudgetNotifications(budget.id, quotation.client.name, getTotal());
+
+      return budget.id;
+    } catch (error) {
+      console.error('Erro ao salvar orçamento:', error);
+      throw error;
+    }
+  };
+
+  const handleSaveQuotation = async () => {
+    setSaving(true);
+    try {
+      const budgetId = await saveBudgetToDatabase();
+      
+      if (budgetId) {
+        showSuccess('Orçamento salvo com sucesso!');
+        
+        // Aguardar um momento para exibir o toast e depois navegar
+        setTimeout(() => {
+          clearQuotation();
+          router.replace('/(main)/(tabs)/budgets');
+        }, 1500);
+      }
 
     } catch (error) {
       console.error('Erro ao salvar orçamento:', error);
-      Alert.alert('Erro', 'Não foi possível salvar o orçamento. Tente novamente.');
+      showError('Não foi possível salvar o orçamento. Tente novamente.');
     } finally {
       setSaving(false);
     }
   };
 
-  const generateHTMLContent = () => {
-    const client = quotation.client!;
-    const itemsHTML = quotation.items.map(item => `
-      <tr>
-        <td style="padding: 8px; border-bottom: 1px solid #eee;">${item.product.name}</td>
-        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">${item.quantity}</td>
-        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">${formatCurrency(item.unitPrice)}</td>
-        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">${formatCurrency(item.totalPrice)}</td>
-      </tr>
-    `).join('');
-
-    return `
-      <html>
-        <head>
-          <meta charset="utf-8">
-          <title>Orçamento - Cioccoletti</title>
-          <style>
-            body { font-family: Arial, sans-serif; margin: 20px; }
-            .header { text-align: center; margin-bottom: 30px; }
-            .client-info { margin-bottom: 20px; }
-            .items-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-            .items-table th { background-color: #f5f5f5; padding: 12px; text-align: left; border-bottom: 2px solid #ddd; }
-            .totals { margin-top: 20px; }
-            .total-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
-            .final-total { font-weight: bold; font-size: 18px; }
-          </style>
-        </head>
-        <body>
-          <div class="header">
-            <h1>Cioccoletti</h1>
-            <h2>Orçamento</h2>
-            <p>Data: ${new Date().toLocaleDateString('pt-BR')}</p>
-          </div>
-          
-          <div class="client-info">
-            <h3>Cliente:</h3>
-            <p><strong>${client.name}</strong></p>
-            <p>${client.whatsapp || ''}</p>
-          </div>
-          
-          <table class="items-table">
-            <thead>
-              <tr>
-                <th>Produto</th>
-                <th style="text-align: center;">Qtd.</th>
-                <th style="text-align: right;">Valor Unit.</th>
-                <th style="text-align: right;">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${itemsHTML}
-            </tbody>
-          </table>
-          
-          <div class="totals">
-            <div class="total-row">
-              <span>Subtotal:</span>
-              <span>${formatCurrency(getSubtotal())}</span>
-            </div>
-            ${getTotalDiscount() > 0 ? `
-              <div class="total-row">
-                <span>Desconto:</span>
-                <span>- ${formatCurrency(getTotalDiscount())}</span>
-              </div>
-            ` : ''}
-            ${getTotalDeliveryFee() > 0 ? `
-              <div class="total-row">
-                <span>Taxa de Entrega:</span>
-                <span>+ ${formatCurrency(getTotalDeliveryFee())}</span>
-              </div>
-            ` : ''}
-            <div class="total-row final-total">
-              <span>Total:</span>
-              <span>${formatCurrency(getTotal())}</span>
-            </div>
-          </div>
-          
-          ${quotation.notes ? `
-            <div style="margin-top: 30px;">
-              <h3>Observações:</h3>
-              <p>${quotation.notes}</p>
-            </div>
-          ` : ''}
-        </body>
-      </html>
-    `;
-  };
-
   const handleShare = async () => {
     if (quotation.items.length === 0) {
-      Alert.alert('Aviso', 'Adicione produtos ao orçamento antes de compartilhar.');
+      showError('Adicione produtos ao orçamento antes de compartilhar.');
       return;
     }
     
     setSharingLoading(true);
     try {
+      // Salvar no banco antes de compartilhar
+      const budgetId = await saveBudgetToDatabase();
+      if (!budgetId) {
+        showError('Erro ao salvar orçamento antes de compartilhar.');
+        return;
+      }
+      
       const client = quotation.client!;
+      
+      const formatItemCustomizations = (item: BudgetItemDraft) => {
+        const productType = (item.product as any).product_type;
+        let customizations = '';
+        
+        if (productType === 'COMBO' && item.attributes?.selections) {
+          const selections = item.attributes.selections;
+          const capacity = item.attributes.combo_capacity || 9;
+          
+          if (typeof selections === 'object' && !Array.isArray(selections)) {
+            const selectionEntries = Object.entries(selections).filter(([_, data]: [string, any]) => {
+              return (typeof data === 'object' && data.quantity > 0) || (typeof data === 'number' && data > 0);
+            });
+            
+            if (selectionEntries.length > 0) {
+              customizations += `\n  _Sabores (${capacity} unidades):_\n`;
+              selectionEntries.forEach(([productId, data]) => {
+                if (!data) return;
+                const quantity = typeof data === 'object' && data && 'quantity' in data ? (data as any).quantity : data;
+                const name = typeof data === 'object' && data && 'name' in data ? (data as any).name : `Sabor ${productId.slice(-4)}`;
+                customizations += `    • ${quantity}x ${name}\n`;
+              });
+            }
+          }
+        } else if (productType === 'BUILDER' && item.attributes?.selections && Array.isArray(item.attributes.selections)) {
+          customizations += `\n  _Customizações:_\n`;
+          
+          item.attributes.selections.forEach((group: any) => {
+            if (group.options && group.options.length > 0) {
+              customizations += `    ${group.title}:\n`;
+              group.options.forEach((option: any) => {
+                if (option && option.name) {
+                  const quantityText = option.quantity > 1 ? `${option.quantity}x ` : '';
+                  const priceText = option.extra_cost > 0 ? ` (+${formatCurrency(option.extra_cost)})` : '';
+                  customizations += `      • ${quantityText}${option.name}${priceText}\n`;
+                }
+              });
+            }
+          });
+          
+          if (item.attributes.extraCost > 0) {
+            customizations += `    _Extras: +${formatCurrency(item.attributes.extraCost)}_\n`;
+          }
+        }
+        
+        return customizations;
+      };
+      
+      const itemsText = quotation.items.map(item => {
+        const baseText = `• ${item.product.name} - ${item.quantity} un - ${formatCurrency(item.totalPrice)}`;
+        const customizations = formatItemCustomizations(item);
+        return baseText + customizations;
+      }).join('\n');
+      
       const message = `
 *Orçamento - Cioccoletti*
 
@@ -256,14 +433,10 @@ export default function Step3Screen() {
 *Data:* ${new Date().toLocaleDateString('pt-BR')}
 
 *Produtos:*
-${quotation.items.map(item => 
-  `• ${item.product.name} - ${item.quantity} un - ${formatCurrency(item.totalPrice)}`
-).join('\n')}
+${itemsText}
 
 *Subtotal:* ${formatCurrency(getSubtotal())}
-${getTotalDiscount() > 0 ? `*Desconto:* -${formatCurrency(getTotalDiscount())}\n` : ''}
-${getTotalDeliveryFee() > 0 ? `*Taxa de Entrega:* +${formatCurrency(getTotalDeliveryFee())}\n` : ''}
-*TOTAL: ${formatCurrency(getTotal())}*
+${getTotalDiscount() > 0 ? `*Desconto:* -${formatCurrency(getTotalDiscount())}\n` : ''}${getTotalDeliveryFee() > 0 ? `*Taxa de Entrega:* +${formatCurrency(getTotalDeliveryFee())}\n` : ''}*TOTAL: ${formatCurrency(getTotal())}*
 
 ${quotation.notes ? `\n*Observações:*\n${quotation.notes}` : ''}
       `;
@@ -272,9 +445,15 @@ ${quotation.notes ? `\n*Observações:*\n${quotation.notes}` : ''}
         message: message.trim(),
         title: 'Orçamento Cioccoletti'
       });
-    } catch (error) {
+      
+      showSuccess('Orçamento compartilhado e salvo!');
+    } catch (error: any) {
       console.error('Erro ao compartilhar:', error);
-      Alert.alert('Erro', 'Não foi possível compartilhar o orçamento. Tente novamente.');
+      if (error?.message?.includes('salvar orçamento')) {
+        showError('Não foi possível salvar o orçamento antes de compartilhar.');
+      } else {
+        showError('Não foi possível compartilhar o orçamento.');
+      }
     } finally {
       setSharingLoading(false);
     }
@@ -282,112 +461,459 @@ ${quotation.notes ? `\n*Observações:*\n${quotation.notes}` : ''}
 
   const handlePrint = async () => {
     if (quotation.items.length === 0) {
-      Alert.alert('Aviso', 'Adicione produtos ao orçamento antes de imprimir.');
+      showError('Adicione produtos ao orçamento antes de imprimir.');
       return;
     }
     
     setPrintingLoading(true);
     try {
-      const html = generateHTMLContent();
+      // Salvar no banco antes de imprimir
+      const budgetId = await saveBudgetToDatabase();
+      if (!budgetId) {
+        showError('Erro ao salvar orçamento antes de imprimir.');
+        return;
+      }
+      
+      const client = quotation.client!;
+      
+      const formatCustomizations = (item: BudgetItemDraft) => {
+        const productType = (item.product as any).product_type;
+        let customizationsHTML = '';
+        
+        if (productType === 'COMBO' && item.attributes?.selections) {
+          const selections = item.attributes.selections;
+          const capacity = item.attributes.combo_capacity || 9;
+          
+          if (typeof selections === 'object' && !Array.isArray(selections)) {
+            const selectionEntries = Object.entries(selections).filter(([_, data]: [string, any]) => {
+              return (typeof data === 'object' && data.quantity > 0) || (typeof data === 'number' && data > 0);
+            });
+            
+            if (selectionEntries.length > 0) {
+              customizationsHTML += `<div style="margin-top: 8px; font-size: 12px; color: #666;">`;
+              customizationsHTML += `<strong>Sabores (${capacity} unidades):</strong><br>`;
+              selectionEntries.forEach(([productId, data]) => {
+                if (!data) return;
+                const quantity = typeof data === 'object' && data && 'quantity' in data ? (data as any).quantity : data;
+                const name = typeof data === 'object' && data && 'name' in data ? (data as any).name : `Sabor ${productId.slice(-4)}`;
+                customizationsHTML += `• ${quantity}x ${name}<br>`;
+              });
+              customizationsHTML += `</div>`;
+            }
+          }
+        } else if (productType === 'BUILDER' && item.attributes?.selections && Array.isArray(item.attributes.selections)) {
+          customizationsHTML += `<div style="margin-top: 8px; font-size: 12px; color: #666;">`;
+          customizationsHTML += `<strong>Customizações:</strong><br>`;
+          
+          item.attributes.selections.forEach((group: any) => {
+            if (group.options && group.options.length > 0) {
+              customizationsHTML += `<em>${group.title}:</em><br>`;
+              group.options.forEach((option: any) => {
+                if (option && option.name) {
+                  const quantityText = option.quantity > 1 ? `${option.quantity}x ` : '';
+                  const priceText = option.extra_cost > 0 ? ` (+${formatCurrency(option.extra_cost)})` : '';
+                  customizationsHTML += `• ${quantityText}${option.name}${priceText}<br>`;
+                }
+              });
+            }
+          });
+          
+          if (item.attributes.extraCost > 0) {
+            customizationsHTML += `<br><strong>Extras: +${formatCurrency(item.attributes.extraCost)}</strong>`;
+          }
+          customizationsHTML += `</div>`;
+        }
+        
+        return customizationsHTML;
+      };
+      
+      const itemsHTML = quotation.items.map(item => `
+        <tr>
+          <td style="padding: 8px; border-bottom: 1px solid #eee; vertical-align: top;">
+            ${item.product.name}
+            ${formatCustomizations(item)}
+          </td>
+          <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; vertical-align: top;">${item.quantity}</td>
+          <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; vertical-align: top;">${formatCurrency(item.unitPrice)}</td>
+          <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; vertical-align: top;">${formatCurrency(item.totalPrice)}</td>
+        </tr>
+      `).join('');
+
+      const html = `
+        <html>
+          <head>
+            <meta charset="utf-8">
+            <title>Orçamento - Cioccoletti</title>
+            <style>
+              body { font-family: Arial, sans-serif; margin: 20px; }
+              .header { text-align: center; margin-bottom: 30px; }
+              .client-info { margin-bottom: 20px; }
+              .items-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+              .items-table th { background-color: #f5f5f5; padding: 12px; text-align: left; border-bottom: 2px solid #ddd; }
+              .totals { margin-top: 20px; }
+              .total-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
+              .final-total { font-weight: bold; font-size: 18px; }
+            </style>
+          </head>
+          <body>
+            <div class="header">
+              <h1>Cioccoletti</h1>
+              <h2>Orçamento</h2>
+              <p>Data: ${new Date().toLocaleDateString('pt-BR')}</p>
+            </div>
+            
+            <div class="client-info">
+              <h3>Cliente:</h3>
+              <p><strong>${client.name}</strong></p>
+              <p>${client.whatsapp || ''}</p>
+            </div>
+            
+            <table class="items-table">
+              <thead>
+                <tr>
+                  <th>Produto</th>
+                  <th style="text-align: center;">Qtd.</th>
+                  <th style="text-align: right;">Valor Unit.</th>
+                  <th style="text-align: right;">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${itemsHTML}
+              </tbody>
+            </table>
+            
+            <div class="totals">
+              <div class="total-row">
+                <span>Subtotal:</span>
+                <span>${formatCurrency(getSubtotal())}</span>
+              </div>
+              ${getTotalDiscount() > 0 ? `
+                <div class="total-row">
+                  <span>Desconto:</span>
+                  <span>- ${formatCurrency(getTotalDiscount())}</span>
+                </div>
+              ` : ''}
+              ${getTotalDeliveryFee() > 0 ? `
+                <div class="total-row">
+                  <span>Taxa de Entrega:</span>
+                  <span>+ ${formatCurrency(getTotalDeliveryFee())}</span>
+                </div>
+              ` : ''}
+              <div class="total-row final-total">
+                <span>Total:</span>
+                <span>${formatCurrency(getTotal())}</span>
+              </div>
+            </div>
+            
+            ${quotation.notes ? `
+              <div style="margin-top: 30px;">
+                <h3>Observações:</h3>
+                <p>${quotation.notes}</p>
+              </div>
+            ` : ''}
+          </body>
+        </html>
+      `;
+
       await Print.printAsync({
         html,
-        printerUrl: undefined, // Para impressora Bluetooth, implementar descoberta
+        printerUrl: undefined,
       });
-    } catch (error) {
+      
+      showSuccess('Orçamento impresso e salvo!');
+    } catch (error: any) {
       console.error('Erro ao imprimir:', error);
-      Alert.alert('Erro', 'Não foi possível imprimir o orçamento. Tente novamente.');
+      if (error?.message?.includes('salvar orçamento')) {
+        showError('Não foi possível salvar o orçamento antes de imprimir.');
+      } else {
+        showError('Não foi possível imprimir o orçamento.');
+      }
     } finally {
       setPrintingLoading(false);
     }
   };
 
-  const progressSteps = [
-    { title: 'Cliente', subtitle: 'Concluído', icon: 'checkmark-circle' as keyof typeof Ionicons.glyphMap },
-    { title: 'Produtos', subtitle: 'Concluído', icon: 'checkmark-circle' as keyof typeof Ionicons.glyphMap },
-    { title: 'Resumo', subtitle: 'Finalização', icon: 'document-text' as keyof typeof Ionicons.glyphMap },
-  ];
-
-  const progressComponent = (
-    <View style={{ flex: 1 }}>
-      <ProgressSteps current={3} steps={progressSteps} />
-    </View>
-  );
-
-  // Buscar o endereço selecionado
-  const [selectedAddress, setSelectedAddress] = useState<ClientAddress | null>(null);
-
-  useEffect(() => {
-    if (!quotation.client || !quotation.selectedAddressId) {
-      setSelectedAddress(null);
-      return;
-    }
-
-    const loadSelectedAddress = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('client_addresses')
-          .select('*')
-          .eq('id', quotation.selectedAddressId)
-          .single();
-
-        if (error) throw error;
-        setSelectedAddress(data as ClientAddress);
-      } catch (error) {
-        console.error('Erro ao carregar endereço:', error);
-        setSelectedAddress(null);
+  // Resto das funções serão adicionadas...
+  
+  const renderProductItem = ({ item, index }: { item: BudgetItemDraft; index: number }) => {
+    // Função para renderizar detalhes do combo
+    const renderComboDetails = () => {
+      if (!item.attributes?.selections) return null;
+      
+      const selections = item.attributes.selections;
+      const capacity = item.attributes.combo_capacity || 9;
+      
+      if (typeof selections === 'object' && !Array.isArray(selections)) {
+        const selectionEntries = Object.entries(selections).filter(([_, data]: [string, any]) => {
+          return (typeof data === 'object' && data.quantity > 0) || (typeof data === 'number' && data > 0);
+        });
+        
+        if (selectionEntries.length === 0) return null;
+        
+        return (
+          <View style={styles.customizations}>
+            <Text style={styles.customizationTitle}>
+              Sabores selecionados ({capacity} unidades):
+            </Text>
+            {selectionEntries.map(([productId, data]) => {
+              if (!data) return null;
+              const quantity = typeof data === 'object' && data && 'quantity' in data ? (data as any).quantity : data;
+              const name = typeof data === 'object' && data && 'name' in data ? (data as any).name : `Sabor ${productId.slice(-4)}`;
+              
+              return (
+                <Text key={`combo-${productId}-${quantity}-${name}`} style={styles.customizationItem}>
+                  • {quantity}x {name}
+                </Text>
+              );
+            })}
+          </View>
+        );
       }
+      
+      return null;
     };
-
-    loadSelectedAddress();
-  }, [quotation.client, quotation.selectedAddressId]);
-
-  const renderClientInfo = () => {
-    if (!quotation.client) return null;
+    
+    // Função para renderizar detalhes do builder (Monte o Seu)
+    const renderBuilderDetails = () => {
+      if (!item.attributes?.selections || !Array.isArray(item.attributes.selections)) return null;
+      
+      return (
+        <View style={styles.customizations}>
+          <Text style={styles.customizationTitle}>Customizações:</Text>
+          {item.attributes.selections.map((group: any, groupIndex: number) => {
+            if (!group.options || group.options.length === 0) return null;
+            
+            return (
+              <View key={`group-${groupIndex}-${group.title || groupIndex}`} style={styles.customizationGroup}>
+                <Text style={styles.customizationGroupTitle}>{group.title}:</Text>
+                {group.options.map((option: any, optionIndex: number) => {
+                  if (!option || !option.name) return null;
+                  
+                  const quantityText = option.quantity > 1 ? `${option.quantity}x ` : '';
+                  const priceText = option.extra_cost > 0 ? ` (+${formatCurrency(option.extra_cost)})` : '';
+                  
+                  return (
+                    <Text key={`option-${groupIndex}-${optionIndex}-${option.name}`} style={styles.customizationItem}>
+                      • {quantityText}{option.name}{priceText}
+                    </Text>
+                  );
+                })}
+              </View>
+            );
+          })}
+          {item.attributes.extraCost > 0 && (
+            <Text style={styles.extraCost}>
+              Extras: +{formatCurrency(item.attributes.extraCost)}
+            </Text>
+          )}
+        </View>
+      );
+    };
+    
+    // Determinar o tipo de produto e renderizar detalhes apropriados
+    const renderCustomizations = () => {
+      const productType = (item.product as any).product_type;
+      if (productType === 'COMBO') {
+        return renderComboDetails();
+      } else if (productType === 'BUILDER') {
+        return renderBuilderDetails();
+      }
+      return null;
+    };
     
     return (
-      <View style={styles.clientInfoSection}>
-        <ClientInfoHeader client={quotation.client} address={selectedAddress} />
+      <View style={styles.productItem}>
+        <View style={styles.productHeader}>
+          <View style={styles.productNameContainer}>
+            <Text style={styles.productName} numberOfLines={2}>{item.product.name}</Text>
+            <View style={styles.productTypeIndicator}>
+              {(item.product as any).product_type === 'COMBO' && (
+                <View style={styles.productTypeBadge}>
+                  <Text style={styles.productTypeBadgeText}>COMBO</Text>
+                </View>
+              )}
+              {(item.product as any).product_type === 'BUILDER' && (
+                <View style={[styles.productTypeBadge, styles.productTypeBadgeBuilder]}>
+                  <Text style={styles.productTypeBadgeText}>PERSONALIZADO</Text>
+                </View>
+              )}
+            </View>
+          </View>
+          <TouchableOpacity
+            style={styles.removeButton}
+            onPress={() => removeItem(index)}
+          >
+            <Ionicons name="trash-outline" size={18} color="#ff4444" />
+          </TouchableOpacity>
+        </View>
+        
+        <View style={styles.productDetails}>
+          <Text style={styles.productQuantity}>
+            Qtd: {item.quantity} {(item.product as any).type === 'kg' ? 'kg' : 'un'}
+          </Text>
+          <Text style={styles.productPrice}>
+            {formatCurrency(item.unitPrice)} × {item.quantity}
+          </Text>
+        </View>
+        
+        {renderCustomizations()}
+        
+        <View style={styles.productTotal}>
+          <Text style={styles.productTotalText}>{formatCurrency(item.totalPrice)}</Text>
+        </View>
       </View>
     );
   };
 
-  const renderProductItem = ({ item, index }: { item: BudgetItemDraft; index: number }) => (
-    <View style={styles.productItem}>
-      <View style={styles.productHeader}>
-        <Text style={styles.productName} numberOfLines={2}>{item.product.name}</Text>
-        <TouchableOpacity
-          style={styles.removeButton}
-          onPress={() => removeItem(index)}
-        >
-          <Ionicons name="trash-outline" size={18} color="#ff4444" />
-        </TouchableOpacity>
-      </View>
+  const createBudgetNotifications = async (budgetId: string, clientName: string, totalAmount: number) => {
+    try {
+      console.log('🔔 Criando notificações de novo orçamento para budget:', budgetId);
+      console.log('👤 Cliente:', clientName);
+      console.log('💰 Valor total:', totalAmount);
       
-      <View style={styles.productDetails}>
-        <Text style={styles.productQuantity}>
-          Qtd: {item.quantity} {item.product.type === 'kg' ? 'kg' : 'un'}
-        </Text>
-        <Text style={styles.productPrice}>
-          {formatCurrency(item.unitPrice)} × {item.quantity}
-        </Text>
-      </View>
-      
-      <View style={styles.productTotal}>
-        <Text style={styles.productTotalText}>{formatCurrency(item.totalPrice)}</Text>
-      </View>
-    </View>
-  );
+      // Get budget details for notification
+      const { data: budgetData, error: budgetError } = await supabase
+        .from('budgets_view')
+        .select('*')
+        .eq('budget_id', budgetId)
+        .single();
 
+      if (budgetError) {
+        console.error('❌ Erro ao buscar dados do orçamento:', budgetError);
+        return;
+      }
+      
+      console.log('📋 Dados do orçamento:', budgetData);
+
+      // Get products from budget items
+      const { data: budgetItems, error: itemsError } = await supabase
+        .from('budget_items')
+        .select(`
+          quantity,
+          product_snapshot
+        `)
+        .eq('budget_id', budgetId);
+
+      if (itemsError) {
+        console.error('❌ Erro ao buscar itens do orçamento:', itemsError);
+        return;
+      }
+
+      console.log('🛍️ Itens do orçamento:', budgetItems);
+
+      // Extract product names from budget items
+      const productNames = budgetItems?.map(item => {
+        const snapshot = item.product_snapshot;
+        return snapshot?.name || 'Produto';
+      }) || [];
+      
+      console.log('📦 Nomes dos produtos:', productNames);
+
+      // Get current user to exclude from notifications and get creator name
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      // Get creator name from users table
+      const { data: creatorData } = await supabase
+        .from('users')
+        .select('name')
+        .eq('id', user.id)
+        .single();
+      
+      const creatorName = creatorData?.name || 'Usuário';
+
+      // Get all users who have notify_new_budget enabled and are approved (except the creator)
+      const { data: users, error } = await supabase
+        .from('users')
+        .select('id')
+        .eq('approved', true)
+        .eq('notify_new_budget', true)
+        .neq('id', user.id);
+
+      if (error) {
+        console.error('❌ Erro ao buscar usuários:', error);
+        return;
+      }
+
+      console.log('👥 Usuários para notificar:', users);
+
+      if (users && users.length > 0) {
+        const recipientIds = users.map(user => user.id);
+        
+        // Criar uma notificação individual para cada usuário
+        const notifications = users.map(user => ({
+          user_id: user.id,
+          title: 'Novo Orçamento Criado',
+          message: `Novo orçamento criado para ${clientName} por ${creatorName}`,
+          type: 'notify_new_budget',
+          notification_type: 'notify_new_budget',
+          data: { budget_id: budgetId, total_amount: totalAmount, creator_name: creatorName },
+          delivery_date: budgetData.delivery_date,
+          delivery_time: budgetData.delivery_time,
+          client_name: clientName,
+          client_whatsapp: budgetData.client_whatsapp,
+          products_summary: productNames,
+          order_value: totalAmount,
+          budget_id: budgetId,
+          recipients: recipientIds,
+          created_at: new Date().toISOString(),
+        }));
+
+        console.log('📝 Notificações a serem criadas:', notifications);
+
+        // Insert notifications for each user
+        const { error: insertError } = await supabase.from('notifications').insert(notifications);
+        
+        if (insertError) {
+          console.error('❌ Erro ao inserir notificações:', insertError);
+        } else {
+          console.log('✅ Notificações de novo orçamento criadas com sucesso!');
+        }
+
+        // Enviar push notifications
+        try {
+          await notificationService.sendPushNotification(recipientIds, {
+            title: 'Novo Orçamento Criado',
+            body: `Novo orçamento de ${clientName} - ${new Intl.NumberFormat('pt-BR', { 
+              style: 'currency', 
+              currency: 'BRL' 
+            }).format(totalAmount)}`,
+            data: { budget_id: budgetId, type: 'new_budget' },
+            sound: 'default',
+          });
+        } catch (pushError) {
+          console.error('❌ Erro ao enviar push notifications:', pushError);
+        }
+      } else {
+        console.log('⚠️ Nenhum usuário encontrado para notificar sobre novo orçamento');
+      }
+    } catch (error) {
+      console.error('❌ Erro ao criar notificações de novo orçamento:', error);
+      console.error('❌ Stack trace:', error.stack);
+      // Don't throw - budget was created successfully, notifications are secondary
+    }
+  };
+  
   return (
     <SafeAreaView style={styles.container}>
       <Header 
-        titleComponent={progressComponent}
+        title="Novo Orçamento - Resumo"
         showBackButton 
         onBackPress={() => router.back()}
         showNotifications={false}
       />
       
-      {renderClientInfo()}
+      {/* Informações do Cliente */}
+      {quotation.client && (
+        <View style={styles.clientInfoSection}>
+          <ClientInfoHeader 
+            client={quotation.client} 
+            address={selectedAddress}
+            deliveryDate={quotation.deliveryDate}
+            deliveryTime={quotation.deliveryTime}
+          />
+        </View>
+      )}
       
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         {/* Lista de Produtos */}
@@ -396,7 +922,7 @@ ${quotation.notes ? `\n*Observações:*\n${quotation.notes}` : ''}
           
           <FlatList
             data={quotation.items}
-            keyExtractor={(_, index) => index.toString()}
+            keyExtractor={(item, index) => `product-${item.product.id}-${index}-${item.quantity}`}
             renderItem={renderProductItem}
             scrollEnabled={false}
             ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
@@ -488,51 +1014,31 @@ ${quotation.notes ? `\n*Observações:*\n${quotation.notes}` : ''}
         <View style={{ height: 120 }} />
       </ScrollView>
 
-      {/* Footer com Ações */}
+      {/* Footer com Ações - removido botão voltar do footer conforme diretrizes de navegação */}
       <View style={styles.footer}>
         <View style={styles.actionButtons}>
           <TouchableOpacity 
-            style={styles.secondaryButton} 
+            style={styles.iconButton} 
             onPress={handleShare}
             disabled={sharingLoading}
           >
             {sharingLoading ? (
               <ActivityIndicator color={Theme.colors.primary} size="small" />
             ) : (
-              <Ionicons name="share-outline" size={20} color={Theme.colors.primary} />
+              <Ionicons name="share-outline" size={24} color={Theme.colors.primary} />
             )}
-            <Text style={styles.secondaryButtonText}>
-              {sharingLoading ? 'Compartilhando...' : 'Compartilhar'}
-            </Text>
           </TouchableOpacity>
           
           <TouchableOpacity 
-            style={styles.secondaryButton} 
+            style={styles.iconButton} 
             onPress={handlePrint}
             disabled={printingLoading}
           >
             {printingLoading ? (
               <ActivityIndicator color={Theme.colors.primary} size="small" />
             ) : (
-              <Ionicons name="print-outline" size={20} color={Theme.colors.primary} />
+              <Ionicons name="print-outline" size={24} color={Theme.colors.primary} />
             )}
-            <Text style={styles.secondaryButtonText}>
-              {printingLoading ? 'Imprimindo...' : 'Imprimir'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-        
-        <View style={styles.navigationButtons}>
-          <TouchableOpacity 
-            style={styles.backButton} 
-            onPress={() => {
-              previousStep();
-              router.back();
-            }}
-            disabled={saving}
-          >
-            <Ionicons name="arrow-back" size={20} color={Theme.colors.primary} />
-            <Text style={styles.backButtonText}>Voltar</Text>
           </TouchableOpacity>
           
           <TouchableOpacity 
@@ -543,16 +1049,18 @@ ${quotation.notes ? `\n*Observações:*\n${quotation.notes}` : ''}
             {saving ? (
               <ActivityIndicator color="#fff" size="small" />
             ) : (
-              <>
-                <Ionicons name="checkmark" size={20} color="#fff" />
-                <Text style={styles.saveButtonText}>Salvar Orçamento</Text>
-              </>
+              <Ionicons name="checkmark" size={24} color="#fff" />
             )}
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Removendo o Toast pois estamos usando Alert */}
+      <Toast
+        visible={toast.visible}
+        message={toast.message}
+        type={toast.type}
+        onHide={hideToast}
+      />
     </SafeAreaView>
   );
 }
@@ -561,31 +1069,8 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.colors.background },
   clientInfoSection: {
     backgroundColor: Theme.colors.primary,
-    paddingBottom: 8,
+    paddingVertical: 8,
   },
-  
-  clientInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#fff',
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.colors.border,
-  },
-  clientAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: Theme.colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  clientAvatarText: { color: '#fff', fontSize: 18, fontWeight: '700' },
-  clientDetails: { flex: 1 },
-  clientName: { fontSize: 16, fontWeight: '600', color: Theme.colors.text },
-  clientAddress: { fontSize: 14, color: Theme.colors.textSecondary, marginTop: 2 },
-  
   content: { flex: 1 },
   section: { padding: 20, backgroundColor: '#fff', marginBottom: 8 },
   sectionTitle: { fontSize: 20, fontWeight: '700', color: Theme.colors.text, marginBottom: 16 },
@@ -603,11 +1088,72 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     marginBottom: 8,
   },
-  productName: { flex: 1, fontSize: 16, fontWeight: '600', color: Theme.colors.text },
+  productNameContainer: {
+    flex: 1,
+    marginRight: 12,
+  },
+  productName: { fontSize: 16, fontWeight: '600', color: Theme.colors.text, marginBottom: 4 },
+  productTypeIndicator: {
+    flexDirection: 'row',
+    marginTop: 4,
+  },
+  productTypeBadge: {
+    backgroundColor: Theme.colors.primary,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    marginRight: 6,
+  },
+  productTypeBadgeBuilder: {
+    backgroundColor: '#8B5CF6',
+  },
+  productTypeBadgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '600',
+  },
   removeButton: { marginLeft: 12, padding: 4 },
   productDetails: { marginBottom: 8 },
   productQuantity: { fontSize: 14, color: Theme.colors.textSecondary },
   productPrice: { fontSize: 14, color: Theme.colors.textSecondary, marginTop: 2 },
+  
+  // Estilos para customizações
+  customizations: {
+    marginTop: 12,
+    marginBottom: 8,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: Theme.colors.border,
+  },
+  customizationTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: Theme.colors.text,
+    marginBottom: 6,
+  },
+  customizationGroup: {
+    marginBottom: 8,
+  },
+  customizationGroupTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Theme.colors.textSecondary,
+    marginBottom: 4,
+  },
+  customizationItem: {
+    fontSize: 13,
+    color: Theme.colors.textSecondary,
+    marginLeft: 8,
+    marginBottom: 2,
+  },
+  extraCost: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Theme.colors.primary,
+    marginTop: 6,
+    textAlign: 'right',
+  },
+  
   productTotal: { alignItems: 'flex-end' },
   productTotalText: { fontSize: 16, fontWeight: '700', color: Theme.colors.primary },
   
@@ -664,51 +1210,31 @@ const styles = StyleSheet.create({
     padding: 16,
     borderTopWidth: 1,
     borderTopColor: Theme.colors.border,
+    marginBottom: 8,
   },
   actionButtons: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-    gap: 12,
-  },
-  secondaryButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'center',
+    alignItems: 'center',
+    gap: 24,
+  },
+  iconButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: '#fff',
-    borderRadius: 12,
-    paddingVertical: 12,
     borderWidth: 1,
     borderColor: Theme.colors.primary,
-    gap: 8,
-  },
-  secondaryButtonText: { fontSize: 14, fontWeight: '600', color: Theme.colors.primary },
-  
-  navigationButtons: { flexDirection: 'row', gap: 12 },
-  backButton: {
-    flex: 1,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    paddingVertical: 16,
-    borderWidth: 1,
-    borderColor: Theme.colors.primary,
-    gap: 8,
   },
-  backButtonText: { fontSize: 16, fontWeight: '600', color: Theme.colors.primary },
   saveButton: {
-    flex: 2,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: Theme.colors.primary,
-    borderRadius: 12,
-    paddingVertical: 16,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
   },
   saveButtonDisabled: { backgroundColor: Theme.colors.backgroundSecondary },
-  saveButtonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
 });

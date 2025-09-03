@@ -11,8 +11,7 @@ import {
     View
 } from 'react-native';
 import { z } from 'zod';
-import { Button } from '../../components/ui/Button';
-import { Input } from '../../components/ui/Input';
+import { Button, Input } from '../../components/ui';
 import { Theme } from '../../constants/Theme';
 import { useAuth } from '../../contexts/AuthContext';
 

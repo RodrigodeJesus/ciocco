@@ -15,6 +15,8 @@ interface QuotationContextType {
   // Ações de cliente
   setClient: (client: Client | null) => void;
   setSelectedAddressId: (id: string | null) => void;
+  setDeliveryDate: (date: string | null) => void;
+  setDeliveryTime: (time: string | null) => void;
   
   // Ações de produtos
   addItem: (item: BudgetItemDraft) => void;
@@ -46,6 +48,8 @@ export const QuotationProvider = ({ children }: { children: React.ReactNode }) =
     currentStep: 1,
     client: null,
     selectedAddressId: null,
+    deliveryDate: null,
+    deliveryTime: null,
     items: [],
     discount: 0,
     deliveryFee: 0,
@@ -72,9 +76,9 @@ export const QuotationProvider = ({ children }: { children: React.ReactNode }) =
       case 1:
         return true;
       case 2:
-        return !!quotation.client && !!quotation.selectedAddressId;
+        return !!quotation.client && !!quotation.selectedAddressId && !!quotation.deliveryDate && !!quotation.deliveryTime;
       case 3:
-        return !!quotation.client && !!quotation.selectedAddressId && quotation.items.length > 0;
+        return !!quotation.client && !!quotation.selectedAddressId && !!quotation.deliveryDate && !!quotation.deliveryTime && quotation.items.length > 0;
       default:
         return false;
     }
@@ -91,6 +95,14 @@ export const QuotationProvider = ({ children }: { children: React.ReactNode }) =
 
   const setSelectedAddressId = (id: string | null) => {
     setQuotation(prev => ({ ...prev, selectedAddressId: id }));
+  };
+
+  const setDeliveryDate = (date: string | null) => {
+    setQuotation(prev => ({ ...prev, deliveryDate: date }));
+  };
+
+  const setDeliveryTime = (time: string | null) => {
+    setQuotation(prev => ({ ...prev, deliveryTime: time }));
   };
 
   // Produtos
@@ -145,6 +157,8 @@ export const QuotationProvider = ({ children }: { children: React.ReactNode }) =
       currentStep: 1,
       client: null,
       selectedAddressId: null,
+      deliveryDate: null,
+      deliveryTime: null,
       items: [],
       discount: 0,
       deliveryFee: 0,
@@ -159,6 +173,8 @@ export const QuotationProvider = ({ children }: { children: React.ReactNode }) =
         currentStep: 1,
         client: null,
         selectedAddressId: null,
+        deliveryDate: null,
+        deliveryTime: null,
         items: [],
         discount: 0,
         deliveryFee: 0,
@@ -186,6 +202,8 @@ export const QuotationProvider = ({ children }: { children: React.ReactNode }) =
       canProceedToStep,
       setClient,
       setSelectedAddressId,
+      setDeliveryDate,
+      setDeliveryTime,
       addItem,
       removeItem,
       updateItem,

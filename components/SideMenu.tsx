@@ -52,10 +52,26 @@ export default function SideMenu({ visible, onClose }: SideMenuProps) {
         notify_cake_ready: user.notify_cake_ready || false,
         notify_out_for_delivery: user.notify_out_for_delivery || false,
       });
+      loadNotificationsCount();
     }
-    // Simular contagem de notificações (depois será integrado com backend)
-    setNotificationsCount(3);
   }, [user]);
+
+  const loadNotificationsCount = async () => {
+    if (!user) return;
+    
+    try {
+      const { count, error } = await supabase
+        .from('notifications')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .eq('is_read', false);
+
+      if (error) throw error;
+      setNotificationsCount(count || 0);
+    } catch (error) {
+      console.error('Erro ao carregar contagem de notificações:', error);
+    }
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -149,7 +165,13 @@ export default function SideMenu({ visible, onClose }: SideMenuProps) {
         <Text style={styles.menuText}>Dashboard</Text>
       </TouchableOpacity>
 
-      <TouchableOpacity style={styles.menuItem} onPress={() => showInfo('Tela de notificações global será implementada em breve')}>
+      <TouchableOpacity 
+        style={styles.menuItem} 
+        onPress={() => {
+          onClose();
+          router.push('/(main)/notifications');
+        }}
+      >
         <Ionicons name="notifications" size={20} color={Theme.colors.text} />
         <Text style={styles.menuText}>Notificações</Text>
         {notificationsCount > 0 && (

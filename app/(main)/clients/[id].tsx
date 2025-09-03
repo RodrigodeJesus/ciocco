@@ -1,13 +1,13 @@
-import { Theme } from '@/constants/Theme';
-import { supabase } from '@/config/supabase';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, FlatList, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import Header from '@/components/Header';
 import Toast from '@/components/Toast';
+import { supabase } from '@/config/supabase';
+import { Theme } from '@/constants/Theme';
 import { useToast } from '@/hooks/useToast';
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface Client {
   id: string;
@@ -313,7 +313,7 @@ const styles = StyleSheet.create({
     backgroundColor: Theme.colors.background,
   },
   safeArea: {
-    backgroundColor: '#000',
+    backgroundColor: '#FFFFFF',
   },
   content: {
     flex: 1,

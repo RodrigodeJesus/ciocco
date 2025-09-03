@@ -1,22 +1,22 @@
-import { Theme } from '@/constants/Theme';
-import { supabase } from '@/config/supabase';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  TextInput, 
-  TouchableOpacity, 
-  View, 
-  ScrollView, 
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import Header from '@/components/Header';
 import Toast from '@/components/Toast';
+import { supabase } from '@/config/supabase';
+import { Theme } from '@/constants/Theme';
 import { useToast } from '@/hooks/useToast';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+    ActivityIndicator,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 interface Client {
   id: string;
@@ -255,7 +255,7 @@ const styles = StyleSheet.create({
     backgroundColor: Theme.colors.background,
   },
   safeArea: {
-    backgroundColor: '#000',
+    backgroundColor: '#FFFFFF',
   },
   keyboardAvoidingView: {
     flex: 1,

@@ -1,228 +1,146 @@
-import React from 'react';
-import {
-  TouchableOpacity,
-  Text,
-  StyleSheet,
-  ActivityIndicator,
-  ViewStyle,
-  TextStyle,
-  View,
-} from 'react-native';
-import { Theme } from '../../constants/Theme';
+import { Theme } from "@/constants/Theme";
+import * as React from "react";
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, TouchableOpacityProps } from "react-native";
 
-interface ButtonProps {
-  title: string;
-  onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'success';
-  size?: 'small' | 'medium' | 'large';
-  disabled?: boolean;
+interface ButtonProps extends TouchableOpacityProps {
+  variant?: 'default' | 'destructive' | 'outline' | 'secondary' | 'ghost' | 'link' | 'primary';
+  size?: 'default' | 'sm' | 'lg' | 'icon' | 'small';
+  className?: string;
+  title?: string;
   loading?: boolean;
-  style?: ViewStyle;
-  textStyle?: TextStyle;
-  icon?: React.ReactNode;
-  iconPosition?: 'left' | 'right';
-  fullWidth?: boolean;
 }
 
-export const Button: React.FC<ButtonProps> = ({
+function Button({ 
+  variant = 'default', 
+  size = 'default', 
+  className, 
+  style, 
+  children, 
   title,
-  onPress,
-  variant = 'primary',
-  size = 'medium',
-  disabled = false,
   loading = false,
-  style,
-  textStyle,
-  icon,
-  iconPosition = 'left',
-  fullWidth = false,
-}) => {
+  ...props 
+}: ButtonProps) {
   const buttonStyle = [
-    styles.base,
+    styles.button,
     styles[variant],
     styles[size],
-    fullWidth && styles.fullWidth,
-    disabled && styles.disabled,
-    style,
+    style
   ];
 
-  const textStyleCombined = [
+  const textStyle = [
     styles.text,
     styles[`${variant}Text`],
-    styles[`${size}Text`],
-    disabled && styles.disabledText,
-    textStyle,
+    styles[`${size}Text`]
   ];
 
-  const renderContent = () => {
-    if (loading) {
-      return (
-        <ActivityIndicator
-          color={getLoadingColor()}
-          size={size === 'small' ? 'small' : 'small'}
-        />
-      );
-    }
-
-    if (icon) {
-      return (
-        <View style={styles.contentWithIcon}>
-          {iconPosition === 'left' && (
-            <View style={styles.iconContainer}>{icon}</View>
-          )}
-          <Text style={textStyleCombined}>{title}</Text>
-          {iconPosition === 'right' && (
-            <View style={styles.iconContainer}>{icon}</View>
-          )}
-        </View>
-      );
-    }
-
-    return <Text style={textStyleCombined}>{title}</Text>;
-  };
-
-  const getLoadingColor = () => {
-    switch (variant) {
-      case 'outline':
-      case 'ghost':
-        return Theme.colors.primary;
-      case 'danger':
-        return Theme.colors.textLight;
-      case 'success':
-        return Theme.colors.textLight;
-      default:
-        return Theme.colors.textLight;
-    }
-  };
-
   return (
-    <TouchableOpacity
-      style={buttonStyle}
-      onPress={onPress}
-      disabled={disabled || loading}
-      activeOpacity={0.8}
-    >
-      {renderContent()}
+    <TouchableOpacity style={buttonStyle} disabled={loading} {...props}>
+      {loading ? (
+        <ActivityIndicator color={variant === 'outline' ? Theme.colors.primary : '#fff'} size="small" />
+      ) : (
+        <>
+          {title && <Text style={textStyle}>{title}</Text>}
+          {children}
+        </>
+      )}
     </TouchableOpacity>
-  );
-};
+  )
+}
 
 const styles = StyleSheet.create({
-  base: {
-    borderRadius: Theme.borderRadius.lg,
+  button: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    flexDirection: 'row',
-    paddingHorizontal: Theme.spacing.lg,
-    ...Theme.shadows.small,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 48,
   },
-  
-  // Variantes modernas
+  default: {
+    backgroundColor: Theme.colors.primary,
+  },
   primary: {
     backgroundColor: Theme.colors.primary,
-    borderWidth: 0,
   },
-  secondary: {
-    backgroundColor: Theme.colors.secondary,
-    borderWidth: 0,
+  destructive: {
+    backgroundColor: Theme.colors.error,
   },
   outline: {
     backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: Theme.colors.primary,
-    ...Theme.shadows.none,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  secondary: {
+    backgroundColor: Theme.colors.primaryMuted,
   },
   ghost: {
-    backgroundColor: Theme.colors.primaryMuted,
-    borderWidth: 0,
-    ...Theme.shadows.none,
+    backgroundColor: 'transparent',
   },
-  danger: {
-    backgroundColor: Theme.colors.error,
-    borderWidth: 0,
+  link: {
+    backgroundColor: 'transparent',
   },
-  success: {
-    backgroundColor: Theme.colors.success,
-    borderWidth: 0,
+  sm: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 36,
   },
-  
-  // Tamanhos modernos
   small: {
-    paddingVertical: Theme.spacing.sm,
-    paddingHorizontal: Theme.spacing.md,
-    minHeight: Theme.layout.buttonHeightSmall,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 36,
   },
-  medium: {
-    paddingVertical: Theme.spacing.md,
-    paddingHorizontal: Theme.spacing.lg,
-    minHeight: Theme.layout.buttonHeight,
+  lg: {
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    minHeight: 56,
   },
-  large: {
-    paddingVertical: Theme.spacing.lg,
-    paddingHorizontal: Theme.spacing.xl,
-    minHeight: Theme.layout.buttonHeightLarge,
+  icon: {
+    width: 40,
+    height: 40,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    minHeight: 40,
   },
-  
-  // Estados
-  disabled: {
-    opacity: 0.5,
-    ...Theme.shadows.none,
-  },
-  
-  fullWidth: {
-    width: '100%',
-  },
-  
-  // Texto
   text: {
-    textAlign: 'center',
+    fontSize: 16,
     fontWeight: '600',
+    textAlign: 'center',
   },
-  
+  defaultText: {
+    color: '#fff',
+  },
   primaryText: {
-    color: Theme.colors.textLight,
+    color: '#fff',
   },
-  secondaryText: {
-    color: Theme.colors.textLight,
+  destructiveText: {
+    color: '#fff',
   },
   outlineText: {
     color: Theme.colors.primary,
   },
-  ghostText: {
+  secondaryText: {
     color: Theme.colors.primary,
   },
-  dangerText: {
-    color: Theme.colors.textLight,
+  ghostText: {
+    color: Theme.colors.text,
   },
-  successText: {
-    color: Theme.colors.textLight,
+  linkText: {
+    color: Theme.colors.primary,
   },
-  
+  smText: {
+    fontSize: 14,
+  },
   smallText: {
-    fontSize: Theme.typography.buttonSmall.fontSize,
-    lineHeight: Theme.typography.buttonSmall.lineHeight,
+    fontSize: 14,
   },
-  mediumText: {
-    fontSize: Theme.typography.button.fontSize,
-    lineHeight: Theme.typography.button.lineHeight,
-  },
-  largeText: {
+  lgText: {
     fontSize: 18,
-    lineHeight: 22,
   },
-  
-  disabledText: {
-    opacity: 0.7,
+  iconText: {
+    fontSize: 16,
   },
-  
-  // Conteúdo com ícone
-  contentWithIcon: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  
-  iconContainer: {
-    marginHorizontal: Theme.spacing.xs,
-  },
-});
+})
+
+export { Button };
+

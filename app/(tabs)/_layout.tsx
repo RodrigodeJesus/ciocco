@@ -8,8 +8,8 @@ export default function MainTabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Platform.select({ ios: '#D4AF37', default: '#D4AF37' }),
-        tabBarInactiveTintColor: '#333333',
+        tabBarActiveTintColor: Platform.select({ ios: Theme.colors.primary, default: Theme.colors.primary }),
+        tabBarInactiveTintColor: Theme.colors.textTertiary,
         tabBarStyle: {
           backgroundColor: Theme.colors.background,
           borderTopWidth: 0.5, // Adiciona a borda na parte superior

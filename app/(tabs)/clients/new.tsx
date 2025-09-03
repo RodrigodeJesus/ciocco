@@ -237,7 +237,7 @@ export default function NewClientScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.colors.background },
-  safeArea: { backgroundColor: '#000' },
+  safeArea: { backgroundColor: '#FFFFFF' },
   keyboardAvoidingView: { flex: 1 },
   content: { flex: 1, padding: 16 },
   sectionTitle: { fontSize: 20, fontWeight: 'bold', color: Theme.colors.text, marginTop: 24, marginBottom: 16 },

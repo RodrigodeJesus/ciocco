@@ -1,26 +1,26 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
+ * Cores do app baseadas na paleta Cioccoletti atualizada (#803117)
+ * Paleta sofisticada com tons terrosos e complementares
  */
 
-const tintColorLight = '#0a7ea4';
-const tintColorDark = '#fff';
+const tintColorLight = '#803117'; // Marrom principal
+const tintColorDark = '#DEB05B'; // Dourado
 
 export const Colors = {
   light: {
-    text: '#11181C',
-    background: '#fff',
+    text: '#2C1810', // Marrom escuro para texto
+    background: '#FFFFFF',
     tint: tintColorLight,
-    icon: '#687076',
-    tabIconDefault: '#111111ff',
-    tabIconSelected: tintColorLight,
+    icon: '#6B4423', // Marrom médio para ícones
+    tabIconDefault: '#9B7B5A', // Marrom claro para ícones inativos
+    tabIconSelected: tintColorLight, // Marrom principal para ícones ativos
   },
   dark: {
-    text: '#ECEDEE',
-    background: '#151718',
+    text: '#F5EDE8', // Marrom muito claro para texto no dark mode
+    background: '#1A1A1A',
     tint: tintColorDark,
-    icon: '#9BA1A6',
-    tabIconDefault: '#111111ff',
-    tabIconSelected: tintColorDark,
+    icon: '#DEB05B', // Dourado para ícones no dark mode
+    tabIconDefault: '#B8A08A', // Tom neutro para ícones inativos
+    tabIconSelected: tintColorDark, // Dourado para ícones ativos
   },
 };

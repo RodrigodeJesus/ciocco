@@ -1,61 +1,66 @@
 export const Theme = {
   colors: {
-    // Paleta principal baseada no dourado Cioccoletti
-    primary: '#D4AF37', // Dourado principal
-    primaryDark: '#B8860B', // Dourado escuro
-    primaryLight: '#F4E4BC', // Dourado claro
-    primaryMuted: '#F9F5E7', // Dourado muito claro
+    // Nova paleta principal baseada em #803117
+    primary: '#803117', // Marrom principal
+    primaryDark: '#5D2410', // Marrom escuro
+    primaryLight: '#A3421E', // Marrom claro
+    primaryMuted: '#F5EDE8', // Marrom muito claro
     
-    // Cores secundárias elegantes
-    secondary: '#8B4513', // Bronze escuro
-    secondaryLight: '#CD853F', // Bronze claro
-    secondaryMuted: '#F5E6D3', // Bronze muito claro
+    // Cores secundárias da paleta
+    secondary: '#DEB05B', // Dourado (DEB05B)
+    secondaryLight: '#E8C474', // Dourado claro
+    secondaryMuted: '#FAF7F0', // Dourado muito claro
     
-    // Cores de apoio modernas
-    accent: '#2C3E50', // Azul escuro elegante
-    accentLight: '#34495E', // Azul médio
-    accentMuted: '#ECF0F1', // Azul muito claro
+    // Cores de apoio da paleta
+    accent: '#B482A9', // Roxo claro (B482A9)
+    accentLight: '#C598BA', // Roxo mais claro
+    accentMuted: '#F7F2F6', // Roxo muito claro
     
-    // Cores neutras sofisticadas
-    neutral: '#6C757D',
-    neutralLight: '#ADB5BD',
-    neutralMuted: '#F8F9FA',
+    // Cor complementar
+    tertiary: '#A03D9F', // Roxo vibrante (A03D9F)
+    tertiaryLight: '#B855B7', // Roxo vibrante claro
+    tertiaryMuted: '#F6F0F6', // Roxo vibrante muito claro
+    
+    // Cor neutra da paleta
+    neutral: '#EEEDE3', // Bege neutro (EEEDE3)
+    neutralLight: '#F4F3EB', // Bege claro
+    neutralMuted:'rgb(182, 182, 182)', // Bege muito claro
     
     // Cores de fundo
     background: '#FFFFFF',
-    backgroundSecondary: '#FAFBFC',
-    backgroundTertiary: '#F8F9FA',
+    backgroundSecondary: '#FEFEFE',
+    backgroundTertiary: '#FAFAF8',
     backgroundDark: '#1A1A1A',
     
     // Cores de texto
-    text: '#212529',
-    textSecondary: '#6C757D',
-    textTertiary: '#ADB5BD',
+    text: '#2C1810', // Baseado no marrom principal
+    textSecondary: '#6B4423', // Marrom médio
+    textTertiary: '#9B7B5A', // Marrom claro
     textLight: '#FFFFFF',
-    textMuted: '#868E96',
+    textMuted: '#B8A08A',
     
-    // Cores de status modernas
-    success: '#10B981', // Verde moderno
+    // Cores de status modernas (mantendo boas práticas de UX)
+    success: '#059669', // Verde moderno
     successLight: '#D1FAE5',
-    warning: '#F59E0B', // Amarelo moderno
-    warningLight: '#FEF3C7',
-    error: '#EF4444', // Vermelho moderno
+    warning: '#D97706', // Laranja que combina com a paleta
+    warningLight: '#FED7AA',
+    error: '#DC2626', // Vermelho moderno
     errorLight: '#FEE2E2',
-    info: '#3B82F6', // Azul moderno
+    info: '#2563EB', // Azul moderno
     infoLight: '#DBEAFE',
     
     // Cores de borda
-    border: '#E5E7EB',
-    borderLight: '#F3F4F6',
-    borderDark: '#D1D5DB',
+    border: '#E5DDD5', // Baseado na paleta neutra
+    borderLight: '#F0EAE3',
+    borderDark: '#D1C4B8',
     
     // Cores de sombra
-    shadow: 'rgba(0, 0, 0, 0.1)',
-    shadowDark: 'rgba(0, 0, 0, 0.2)',
+    shadow: 'rgba(128, 49, 23, 0.1)', // Baseado na cor principal
+    shadowDark: 'rgba(128, 49, 23, 0.2)',
     
     // Cores de overlay
-    overlay: 'rgba(0, 0, 0, 0.5)',
-    overlayLight: 'rgba(0, 0, 0, 0.3)',
+    overlay: 'rgba(44, 24, 16, 0.5)', // Baseado na cor de texto
+    overlayLight: 'rgba(44, 24, 16, 0.3)',
   },
   
   spacing: {
@@ -81,52 +86,52 @@ export const Theme = {
   typography: {
     h1: {
       fontSize: 32,
-      fontWeight: '700',
+      fontWeight: '700' as const,
       lineHeight: 40,
     },
     h2: {
       fontSize: 28,
-      fontWeight: '700',
+      fontWeight: '700' as const,
       lineHeight: 36,
     },
     h3: {
       fontSize: 24,
-      fontWeight: '600',
+      fontWeight: '600' as const,
       lineHeight: 32,
     },
     h4: {
       fontSize: 20,
-      fontWeight: '600',
+      fontWeight: '600' as const,
       lineHeight: 28,
     },
     h5: {
       fontSize: 18,
-      fontWeight: '600',
+      fontWeight: '600' as const,
       lineHeight: 24,
     },
     body: {
       fontSize: 16,
-      fontWeight: '400',
+      fontWeight: '400' as const,
       lineHeight: 24,
     },
     bodySmall: {
       fontSize: 14,
-      fontWeight: '400',
+      fontWeight: '400' as const,
       lineHeight: 20,
     },
     caption: {
       fontSize: 12,
-      fontWeight: '400',
+      fontWeight: '400' as const,
       lineHeight: 16,
     },
     button: {
       fontSize: 16,
-      fontWeight: '600',
+      fontWeight: '600' as const,
       lineHeight: 20,
     },
     buttonSmall: {
       fontSize: 14,
-      fontWeight: '600',
+      fontWeight: '600' as const,
       lineHeight: 18,
     },
   },

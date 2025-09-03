@@ -127,6 +127,8 @@ export interface QuotationState {
   currentStep: number;
   client: Client | null;
   selectedAddressId: string | null;
+  deliveryDate: string | null; // Formato: 'YYYY-MM-DD'
+  deliveryTime: string | null; // Formato: 'HH:mm'
   items: BudgetItemDraft[];
   discount: number;
   deliveryFee: number;

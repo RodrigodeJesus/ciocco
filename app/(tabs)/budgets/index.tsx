@@ -1,257 +1,658 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
+import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Modal,
+  RefreshControl,
+  SafeAreaView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+
+
 import Header from '@/components/Header';
+import PaymentModal from '@/components/PaymentModal';
 import SideMenu from '@/components/SideMenu';
 import Toast from '@/components/Toast';
+import { Badge, Calendar, Card, CardContent } from '@/components/ui';
 import { supabase } from '@/config/supabase';
 import { Theme } from '@/constants/Theme';
-import { useToast } from '@/hooks/useToast';
-import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNotifications } from '@/hooks/useNotifications';
+import { formatCurrency, formatPhone } from '@/utils/formatters';
 
-type StatusFilter = 'todos' | 'aprovados' | 'aberto' | 'expirados';
-
-interface ClientInfo { id: string; name: string; whatsapp?: string | null }
-interface BudgetListItem {
+interface Budget {
   id: string;
-  client_id: string;
-  total_amount: number;
-  status: string;
+  order_code: string;
+  total_value: number;
+  status: 'pending' | 'paid' | 'expired';
+  payment_status: string;
   created_at: string;
-  clients?: ClientInfo | null;
+  delivery_date?: string;
+  delivery_time?: string;
+  client_name: string;
+  client_whatsapp: string;
+  client_address?: string;
+  client_id: string;
 }
-
-const PAGE_SIZE = 10;
 
 export default function BudgetsScreen() {
   const router = useRouter();
-  const { toast, hideToast } = useToast();
+  const { count: notificationsCount } = useNotifications();
+  
+  // UI state
   const [sideMenuVisible, setSideMenuVisible] = useState(false);
-  const [notificationsCount] = useState(3);
-
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');
-  const [startDate, setStartDate] = useState<Date>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 30);
-    d.setHours(0, 0, 0, 0);
-    return d;
-  });
-  const [endDate, setEndDate] = useState<Date>(() => {
-    const d = new Date();
-    d.setHours(23, 59, 59, 999);
-    return d;
-  });
-
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [items, setItems] = useState<BudgetListItem[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  
+  // Data state
+  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [filteredBudgets, setFilteredBudgets] = useState<Budget[]>([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
+  const [page, setPage] = useState(0);
+  
+  // Filter state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [searchFocused, setSearchFocused] = useState(false);
+  
+  // Date filter state
+  const [startDate, setStartDate] = useState(() => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    return date;
+  });
+  const [endDate, setEndDate] = useState(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 30);
+    date.setHours(23, 59, 59, 999);
+    return date;
+  });
+  const [showStartCalendar, setShowStartCalendar] = useState(false);
+  const [showEndCalendar, setShowEndCalendar] = useState(false);
+  
+  // Sort state
+  const [sortField, setSortField] = useState('created_at');
+  const [sortDirection, setSortDirection] = useState('desc');
+  
+  // Payment modal state
+  const [paymentModalVisible, setPaymentModalVisible] = useState(false);
+  const [selectedBudgetId, setSelectedBudgetId] = useState<string | null>(null);
+  const [selectedBudgetValue, setSelectedBudgetValue] = useState(0);
+  
+  // Action modal state
+  const [actionModalVisible, setActionModalVisible] = useState(false);
+  const [selectedBudget, setSelectedBudget] = useState<Budget | null>(null);
+  
+  // Toast state
+  const [toast, setToast] = useState<{ visible: boolean; message: string; type: 'success' | 'error' }>({ 
+    visible: false, 
+    message: '', 
+    type: 'success' 
+  });
+  
+  const ITEMS_PER_PAGE = 10;
 
-  const periodLabel = useMemo(() => {
-    const fmt = (d: Date) => d.toLocaleDateString('pt-BR');
-    return `${fmt(startDate)} — ${fmt(endDate)}`;
-  }, [startDate, endDate]);
+  // Recarrega ao voltar para a tela
+  useFocusEffect(
+    useCallback(() => {
+      setPage(0);
+      setHasMore(true);
+      setBudgets([]);
+      setFilteredBudgets([]);
+      setLoading(true);
+      loadBudgets(false);
+    }, [])
+  );
 
-  const buildFilters = useCallback(async () => {
-    const filters: any = {
-      gte: ['created_at', startDate.toISOString()],
-      lte: ['created_at', endDate.toISOString()],
-    };
+  // Filtra orçamentos quando a pesquisa ou filtros mudam
+  useEffect(() => {
+    filterBudgets();
+  }, [searchQuery, statusFilter]);
 
-    if (statusFilter === 'aprovados') {
-      filters.eq = ['status', 'aprovado'];
-    }
+  // Filtra orçamentos quando os dados são carregados
+  useEffect(() => {
+    filterBudgets();
+  }, [budgets]);
 
-    // Busca por cliente
-    let clientIds: string[] | null = null;
-    const term = search.trim();
-    if (term.length > 0) {
-      const { data: foundClients } = await supabase
-        .from('clients')
-        .select('id')
-        .or(`name.ilike.%${term}%,whatsapp.ilike.%${term}%`);
-      clientIds = (foundClients || []).map((c: any) => c.id);
-
-      // fallback: busca por trecho do id do orçamento
-      if (clientIds.length === 0 && term.length >= 4) {
-        filters.like = ['id', `%${term}%`];
-      }
-    }
-
-    return { filters, clientIds };
-  }, [search, statusFilter, startDate, endDate]);
-
-  const loadPage = useCallback(async (reset = false) => {
-    if (loading) return;
-    setLoading(true);
+  const loadBudgets = async (loadMore = false) => {
     try {
-      const { filters, clientIds } = await buildFilters();
-
-      let from = reset ? 0 : page * PAGE_SIZE;
-      let to = from + PAGE_SIZE - 1;
-
-      let countQuery = supabase
-        .from('budgets')
-        .select('id', { count: 'exact', head: true })
-        .gte('created_at', filters.gte[1])
-        .lte('created_at', filters.lte[1]);
-
-      let dataQuery = supabase
-        .from('budgets')
-        .select('id, client_id, total_amount, status, created_at, clients:client_id ( id, name, whatsapp )')
-        .order('created_at', { ascending: false })
-        .range(from, to)
-        .gte('created_at', filters.gte[1])
-        .lte('created_at', filters.lte[1]);
-
-      if (filters.eq) {
-        countQuery = countQuery.eq(filters.eq[0], filters.eq[1]);
-        dataQuery = dataQuery.eq(filters.eq[0], filters.eq[1]);
+      if (loadMore) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
       }
 
-      if (statusFilter === 'aberto') {
-        const cutoff = new Date();
-        cutoff.setDate(cutoff.getDate() - 30);
-        countQuery = countQuery.gte('created_at', cutoff.toISOString());
-        dataQuery = dataQuery.gte('created_at', cutoff.toISOString());
-      } else if (statusFilter === 'expirados') {
-        const cutoff = new Date();
-        cutoff.setDate(cutoff.getDate() - 30);
-        countQuery = countQuery.lt('created_at', cutoff.toISOString());
-        dataQuery = dataQuery.lt('created_at', cutoff.toISOString());
+      const currentPage = loadMore ? page + 1 : 0;
+      const from = currentPage * ITEMS_PER_PAGE;
+      const to = from + ITEMS_PER_PAGE - 1;
+
+      let query = supabase
+        .from('budgets_view')
+        .select('*', { count: 'exact' })
+        .gte('delivery_date', startDate.toISOString().split('T')[0])
+        .lte('delivery_date', endDate.toISOString().split('T')[0])
+        .order('delivery_date', { ascending: false })
+        .range(from, to);
+
+      const { data, error, count } = await query;
+
+      if (error) {
+        console.error('Error loading budgets:', error);
+        showError('Erro ao carregar orçamentos');
+        return;
       }
 
-      if (clientIds && clientIds.length > 0) {
-        countQuery = countQuery.in('client_id', clientIds);
-        dataQuery = dataQuery.in('client_id', clientIds);
+      console.log('Budgets data loaded:', data);
+      console.log('Count:', count);
+
+      // Formata os dados da view
+      const formattedData = (data || []).map(item => ({
+        id: item.budget_id,
+        order_code: item.order_code || `#${item.budget_id}`,
+        total_value: item.total_value || 0,
+        status: item.status || 'pending',
+        payment_status: item.payment_status || 'Pendente',
+        created_at: item.created_at,
+        delivery_date: item.delivery_date,
+        delivery_time: item.delivery_time,
+        client_name: item.client_name || 'Cliente não encontrado',
+        client_whatsapp: item.client_whatsapp || '',
+        client_address: item.client_address || 'Endereço não informado',
+        client_id: item.client_id || '',
+      }));
+
+      if (loadMore) {
+        setBudgets(prev => [...prev, ...formattedData]);
+        setPage(currentPage + 1);
+      } else {
+        setBudgets(formattedData);
+        setPage(1);
       }
 
-      if (filters.like) {
-        dataQuery = dataQuery.like(filters.like[0], filters.like[1]);
-      }
-
-      const [{ count, error: countErr }, { data, error }] = await Promise.all([countQuery, dataQuery]);
-      if (!countErr && typeof count === 'number') setTotalCount(count);
-      if (error) throw error;
-      const pageData: BudgetListItem[] = (data as any) || [];
-
-      setItems((prev) => (reset ? pageData : [...prev, ...pageData]));
-      const received = (reset ? 0 : page * PAGE_SIZE) + pageData.length;
-      setHasMore(received < (count || 0));
-      if (reset) setPage(1); else setPage((p) => p + 1);
-    } catch (e) {
-      // silencioso por enquanto
+      setTotalCount(count || 0);
+      setHasMore(formattedData.length === ITEMS_PER_PAGE);
+    } catch (error) {
+      console.error('Error in loadBudgets:', error);
+      showError('Erro ao carregar orçamentos');
     } finally {
       setLoading(false);
+      setLoadingMore(false);
+      setRefreshing(false);
     }
-  }, [buildFilters, loading, page]);
+  };
 
-  useFocusEffect(useCallback(() => { setItems([]); setPage(0); setHasMore(true); loadPage(true); }, [search, statusFilter, startDate, endDate]));
+  const filterBudgets = () => {
+    if (!searchQuery.trim() && statusFilter === 'all') {
+      setFilteredBudgets(budgets);
+      return;
+    }
 
-  const onRefresh = useCallback(async () => {
+    let filtered = [...budgets];
+
+    // Aplica filtro de pesquisa
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase().trim();
+      filtered = filtered.filter(item => {
+        const orderCode = item.order_code.toLowerCase();
+        const clientName = item.client_name.toLowerCase();
+        const clientWhatsapp = item.client_whatsapp.toLowerCase();
+        
+        return (
+          orderCode.includes(query) ||
+          clientName.includes(query) ||
+          clientWhatsapp.includes(query)
+        );
+      });
+    }
+
+    // Aplica filtro de status (usando payment_status)
+    if (statusFilter !== 'all') {
+      filtered = filtered.filter(item => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const deliveryDate = item.delivery_date ? new Date(item.delivery_date) : null;
+        const normalizedStatus = item.payment_status?.toLowerCase() || '';
+        const isExpired = normalizedStatus === 'pendente' && deliveryDate && deliveryDate < today;
+        
+        if (statusFilter === 'pending') {
+          return normalizedStatus === 'pendente' && !isExpired;
+        } else if (statusFilter === 'paid') {
+          return normalizedStatus === 'pago';
+        } else if (statusFilter === 'expired') {
+          return isExpired;
+        }
+        return true;
+      });
+    }
+
+    setFilteredBudgets(filtered);
+  };
+
+  const handleLoadMore = () => {
+    if (hasMore && !loadingMore) {
+      loadBudgets(true);
+    }
+  };
+
+  const handleRefresh = () => {
     setRefreshing(true);
-    await loadPage(true);
-    setRefreshing(false);
-  }, [loadPage]);
+    loadBudgets(false);
+  };
 
-  const renderItem = ({ item }: { item: BudgetListItem }) => {
-    const os = `OS#${item.id.slice(0, 8)}`;
-    const clientName = (item as any).clients?.name || 'Cliente';
-    const whatsapp = (item as any).clients?.whatsapp || '';
-    const date = new Date(item.created_at).toLocaleDateString('pt-BR');
-    const value = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(item.total_amount || 0));
-    const statusColor = item.status === 'aprovado' ? '#2e7d32' : '#555';
+  const handleBudgetPress = (budget: Budget) => {
+    router.push(`/(tabs)/budgets/${budget.id}` as any);
+  };
+
+  const handleAddBudget = () => {
+    router.push('/(main)/(tabs)/budgets/steps/step1' as any);
+  };
+
+  const handleEditBudget = () => {
+    if (selectedBudget) {
+      setActionModalVisible(false);
+      // TODO: Implementar navegação para edição
+      console.log('Editar orçamento:', selectedBudget.id);
+    }
+  };
+
+  const handlePayBudget = () => {
+    if (selectedBudget) {
+      setActionModalVisible(false);
+      setSelectedBudgetId(selectedBudget.id);
+      setSelectedBudgetValue(selectedBudget.total_value);
+      setPaymentModalVisible(true);
+    }
+  };
+
+  const handleDeleteBudget = async () => {
+    if (selectedBudget) {
+      try {
+        const { error } = await supabase
+          .from('budgets')
+          .delete()
+          .eq('id', selectedBudget.id);
+        
+        if (error) {
+          console.error('Error deleting budget:', error);
+          showError('Erro ao excluir orçamento');
+          return;
+        }
+        
+        setActionModalVisible(false);
+        showSuccess('Orçamento excluído com sucesso!');
+        loadBudgets(false);
+      } catch (error) {
+        console.error('Error in handleDeleteBudget:', error);
+        showError('Erro ao excluir orçamento');
+      }
+    }
+  };
+
+  const handlePaymentSuccess = () => {
+    setPaymentModalVisible(false);
+    showSuccess('Pagamento registrado com sucesso!');
+    loadBudgets(false);
+  };
+
+  const showSuccess = (message: string) => {
+    setToast({ visible: true, message, type: 'success' });
+  };
+
+  const showError = (message: string) => {
+    setToast({ visible: true, message, type: 'error' });
+  };
+
+  const hideToast = () => {
+    setToast(prev => ({ ...prev, visible: false }));
+  };
+
+  const getStatusInfo = (status: string) => {
+    const statusConfig = {
+      pending: { label: 'Pendente', color: '#FF9800', bgColor: '#FFF4DE' },
+      paid: { label: 'Pago', color: '#4CAF50', bgColor: '#E0F8E9' },
+      expired: { label: 'Expirado', color: '#F44336', bgColor: '#FFE9E9' },
+    };
+    return statusConfig[status as keyof typeof statusConfig] || statusConfig.pending;
+  };
+
+  const getPaymentStatusInfo = (paymentStatus: string, deliveryDate?: string) => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    
+    // Normalizar o status para minúsculas para comparação
+    const normalizedStatus = paymentStatus?.toLowerCase() || '';
+    
+    // Verificar se está expirado (pendente + data passada)
+    const isExpired = normalizedStatus === 'pendente' && deliveryDate && new Date(deliveryDate) < today;
+    
+    const paymentConfig = {
+      'pendente': { 
+        label: isExpired ? 'Expirado' : 'Pendente', 
+        color: isExpired ? '#DC2626' : '#FF9800', 
+        bgColor: isExpired ? '#FEE2E2' : '#FFF4DE' 
+      },
+      'pago': { label: 'Pago', color: '#10B981', bgColor: '#D1FAE5' },
+      'parcial': { label: 'Parcial', color: '#2563EB', bgColor: '#DBEAFE' },
+      'cancelado': { label: 'Cancelado', color: '#F44336', bgColor: '#FFE9E9' },
+    };
+    return paymentConfig[normalizedStatus as keyof typeof paymentConfig] || paymentConfig['pendente'];
+  };
+
+  const formatDeliveryDate = (dateString: string | undefined, timeString?: string) => {
+    if (!dateString) return 'Não definida';
+    
+    // Parse da data no formato YYYY-MM-DD
+    const [year, month, day] = dateString.split('-');
+    const formattedDate = `${day}/${month}/${year}`;
+    
+    return timeString ? `${formattedDate} às ${timeString}` : formattedDate;
+  };
+
+  const renderBudgetCard = ({ item }: { item: Budget }) => {
+    const statusInfo = getStatusInfo(item.status);
+    const paymentStatusInfo = getPaymentStatusInfo(item.payment_status, item.delivery_date);
+    
     return (
-      <TouchableOpacity style={styles.card} activeOpacity={0.85} onPress={() => router.push(`/(main)/(tabs)/budgets/${item.id}` as any)}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={styles.osText}>{os}</Text>
-          <Text style={[styles.status, { color: statusColor }]}>{item.status === 'aprovado' ? 'Aprovado' : 'Pendente'}</Text>
-        </View>
-        <Text style={styles.clientText}>{clientName}</Text>
-        {whatsapp ? <Text style={styles.subText}>{whatsapp}</Text> : null}
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
-          <Text style={styles.subText}>{date}</Text>
-          <Text style={styles.valueText}>{value}</Text>
-        </View>
-      </TouchableOpacity>
+      <Card style={styles.budgetCard}>
+        <CardContent>
+          {/* Header com Order Code, Payment Status e Menu */}
+          <View style={styles.budgetHeader}>
+            <Text style={styles.orderCode}>{item.order_code}</Text>
+            <View style={styles.headerRight}>
+              <Badge 
+                variant="secondary" 
+                style={[styles.paymentStatusBadge, { backgroundColor: paymentStatusInfo.bgColor }]}
+              >
+                <Text style={[styles.paymentStatusText, { color: paymentStatusInfo.color }]}>
+                  {paymentStatusInfo.label}
+                </Text>
+              </Badge>
+              <TouchableOpacity 
+                style={styles.menuButton}
+                onPress={() => {
+                  setSelectedBudget(item);
+                  setActionModalVisible(true);
+                }}
+              >
+                <Ionicons name="ellipsis-vertical" size={20} color={Theme.colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+          </View>
+          
+          {/* Nome do Cliente */}
+          <Text style={styles.clientName}>{item.client_name}</Text>
+          
+          {/* Telefone */}
+          {item.client_whatsapp && (
+            <Text style={styles.clientWhatsapp}>{formatPhone(item.client_whatsapp)}</Text>
+          )}
+          
+          {/* Endereço */}
+          <Text style={styles.clientAddress}>{item.client_address}</Text>
+          
+          {/* Data/Hora da Entrega e Valor Total */}
+          <View style={styles.budgetFooter}>
+            <View style={styles.deliveryInfo}>
+              <Text style={styles.deliveryLabel}>Entrega:</Text>
+              <Text style={styles.deliveryDate}>
+                {formatDeliveryDate(item.delivery_date, item.delivery_time)}
+              </Text>
+            </View>
+            <Text style={styles.budgetValue}>
+              {formatCurrency(item.total_value)}
+            </Text>
+          </View>
+        </CardContent>
+      </Card>
     );
   };
 
-  const ListHeader = () => (
-    <View>
-      <View style={styles.searchRow}>
-        <Ionicons name="search" size={18} color={Theme.colors.textSecondary} style={{ marginRight: 6 }} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Buscar por Nº, cliente ou WhatsApp"
-          placeholderTextColor={Theme.colors.textSecondary}
-          value={search}
-          onChangeText={setSearch}
-        />
+  const renderFooter = () => {
+    if (!loadingMore) return null;
+    return (
+      <View style={styles.loadingFooter}>
+        <ActivityIndicator size="small" color={Theme.colors.primary} />
+        <Text style={styles.loadingText}>Carregando mais orçamentos...</Text>
       </View>
+    );
+  };
 
-      <View style={styles.filtersRow}>
-        {(
-          [
-            { k: 'todos', label: 'Todos' },
-            { k: 'aprovados', label: 'Aprovados' },
-            { k: 'aberto', label: 'Em Aberto' },
-            { k: 'expirados', label: 'Expirados' },
-          ] as { k: StatusFilter; label: string }[]
-        ).map((f) => (
-          <TouchableOpacity key={f.k} style={[styles.chip, statusFilter === f.k && styles.chipActive]} onPress={() => setStatusFilter(f.k)}>
-            <Text style={[styles.chipText, statusFilter === f.k && styles.chipTextActive]}>{f.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <View style={styles.periodRow}>
-        <Ionicons name="calendar" size={18} color={Theme.colors.textSecondary} />
-        <Text style={styles.periodText}>{periodLabel}</Text>
-        <View style={{ flexDirection: 'row', marginLeft: 'auto', gap: 8 }}>
-          <TouchableOpacity style={styles.smallChip} onPress={() => { const d = new Date(); d.setHours(0,0,0,0); const e = new Date(); e.setHours(23,59,59,999); setStartDate(d); setEndDate(e); }}><Text style={styles.smallChipText}>Hoje</Text></TouchableOpacity>
-          <TouchableOpacity style={styles.smallChip} onPress={() => { const e = new Date(); e.setHours(23,59,59,999); const d = new Date(); d.setDate(d.getDate()-7); d.setHours(0,0,0,0); setStartDate(d); setEndDate(e); }}><Text style={styles.smallChipText}>7d</Text></TouchableOpacity>
-          <TouchableOpacity style={styles.smallChip} onPress={() => { const e = new Date(); e.setHours(23,59,59,999); const d = new Date(); d.setDate(d.getDate()-30); d.setHours(0,0,0,0); setStartDate(d); setEndDate(e); }}><Text style={styles.smallChipText}>30d</Text></TouchableOpacity>
-        </View>
-      </View>
-
-      <Text style={styles.counterText}>Exibindo {Math.min(items.length, totalCount)} de {totalCount} orçamentos</Text>
+  const renderEmptyState = () => (
+    <View style={styles.emptyContainer}>
+      <Ionicons name="receipt-outline" size={64} color={Theme.colors.textSecondary} />
+      <Text style={styles.emptyTitle}>Nenhum orçamento encontrado</Text>
+      <Text style={styles.emptySubtitle}>
+        {searchQuery || statusFilter !== 'all' 
+          ? 'Tente ajustar seus filtros de pesquisa' 
+          : 'Comece criando seu primeiro orçamento'
+        }
+      </Text>
     </View>
   );
 
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <Header
+          title="Orçamentos"
+          onMenuPress={() => setSideMenuVisible(true)}
+          notificationsCount={notificationsCount}
+        />
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={Theme.colors.primary} />
+          <Text style={styles.loadingText}>Carregando orçamentos...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
-      <Header 
-        title="Orçamentos" 
+      <Header
+        title="Orçamentos"
         onMenuPress={() => setSideMenuVisible(true)}
         notificationsCount={notificationsCount}
       />
+      
+      <View style={styles.content}>
+        {/* Campo de pesquisa melhorado */}
+        <View style={styles.searchContainer}>
+          <Ionicons name="search" size={20} color={Theme.colors.textSecondary} />
+          <TextInput
+            style={[
+              styles.searchInput,
+              searchFocused && styles.searchInputFocused
+            ]}
+            placeholder="Buscar por código, cliente ou WhatsApp"
+            placeholderTextColor={Theme.colors.textSecondary}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+          />
+        </View>
 
-      <FlatList
-        data={items}
-        keyExtractor={(it) => it.id}
-        renderItem={renderItem}
-        ListHeaderComponent={ListHeader}
-        contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
-        onEndReachedThreshold={0.2}
-        onEndReached={() => { if (hasMore && !loading) loadPage(false); }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        ListFooterComponent={loading ? <ActivityIndicator style={{ marginVertical: 16 }} color={Theme.colors.primary} /> : null}
-      />
+        {/* Filtros de status com nova UI */}
+        <View style={styles.statusFilters}>
+          <TouchableOpacity 
+            style={[styles.statusChip, statusFilter === 'all' && styles.activeStatusChip]}
+            onPress={() => setStatusFilter('all')}
+          >
+            <Text style={[styles.statusChipText, statusFilter === 'all' && styles.activeStatusChipText]}>
+              Todos
+            </Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={[styles.statusChip, statusFilter === 'pending' && styles.activeStatusChip]}
+            onPress={() => setStatusFilter('pending')}
+          >
+            <Text style={[styles.statusChipText, statusFilter === 'pending' && styles.activeStatusChipText]}>
+              Pendentes
+            </Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={[styles.statusChip, statusFilter === 'paid' && styles.activeStatusChip]}
+            onPress={() => setStatusFilter('paid')}
+          >
+            <Text style={[styles.statusChipText, statusFilter === 'paid' && styles.activeStatusChipText]}>
+              Pagos
+            </Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={[styles.statusChip, statusFilter === 'expired' && styles.activeStatusChip]}
+            onPress={() => setStatusFilter('expired')}
+          >
+            <Text style={[styles.statusChipText, statusFilter === 'expired' && styles.activeStatusChipText]}>
+              Expirados
+            </Text>
+          </TouchableOpacity>
+        </View>
 
-      <TouchableOpacity style={styles.fab} activeOpacity={0.85} onPress={() => router.push('/(main)/(tabs)/budgets/steps/step1' as any)}>
-        <Ionicons name="add" size={28} color="#fff" />
+        {/* Filtros de data */}
+        <View style={styles.dateFilters}>
+          <TouchableOpacity 
+            style={styles.dateSelector}
+            onPress={() => setShowStartCalendar(true)}
+          >
+            <Ionicons name="calendar-outline" size={16} color={Theme.colors.primary} />
+            <Text style={styles.dateSelectorText}>
+              De: {startDate.toLocaleDateString('pt-BR')}
+            </Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={styles.dateSelector}
+            onPress={() => setShowEndCalendar(true)}
+          >
+            <Ionicons name="calendar-outline" size={16} color={Theme.colors.primary} />
+            <Text style={styles.dateSelectorText}>
+              Até: {endDate.toLocaleDateString('pt-BR')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Contador de resultados */}
+        <Text style={styles.resultsCounter}>
+          Exibindo {filteredBudgets.length} de {totalCount} orçamentos
+        </Text>
+
+
+
+        {/* Lista de orçamentos */}
+        <FlatList
+          data={filteredBudgets}
+          renderItem={renderBudgetCard}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.budgetsList}
+          showsVerticalScrollIndicator={false}
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.1}
+          ListFooterComponent={renderFooter}
+          ListEmptyComponent={renderEmptyState}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              colors={[Theme.colors.primary]}
+              tintColor={Theme.colors.primary}
+            />
+          }
+        />
+
+      </View>
+
+      {/* FAB para adicionar orçamento */}
+      <TouchableOpacity style={styles.fab} onPress={handleAddBudget}>
+        <Ionicons name="add" size={24} color="#fff" />
       </TouchableOpacity>
 
-      <SideMenu 
+      {/* Calendários */}
+      <Calendar
+        selectedDate={startDate}
+        onDateSelect={setStartDate}
+        visible={showStartCalendar}
+        onClose={() => setShowStartCalendar(false)}
+      />
+      
+      <Calendar
+        selectedDate={endDate}
+        onDateSelect={setEndDate}
+        visible={showEndCalendar}
+        onClose={() => setShowEndCalendar(false)}
+      />
+
+      {/* Modal de pagamento */}
+      <PaymentModal
+        visible={paymentModalVisible}
+        budgetId={selectedBudgetId}
+        budgetAmount={selectedBudgetValue}
+        onClose={() => setPaymentModalVisible(false)}
+        onPaymentRegistered={handlePaymentSuccess}
+      />
+
+      {/* Action Modal */}
+      <Modal
+        visible={actionModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setActionModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.actionModal}>
+            <Text style={styles.actionModalTitle}>Ações do Orçamento</Text>
+            
+            <TouchableOpacity 
+              style={styles.actionButton}
+              onPress={handleEditBudget}
+            >
+              <Ionicons name="create-outline" size={20} color={Theme.colors.primary} />
+              <Text style={styles.actionButtonText}>Editar</Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={styles.actionButton}
+              onPress={handlePayBudget}
+            >
+              <Ionicons name="card-outline" size={20} color={Theme.colors.primary} />
+              <Text style={styles.actionButtonText}>Pagar</Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={[styles.actionButton, styles.deleteButton]}
+              onPress={handleDeleteBudget}
+            >
+              <Ionicons name="trash-outline" size={20} color="#dc2626" />
+              <Text style={[styles.actionButtonText, styles.deleteButtonText]}>Excluir</Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={styles.cancelButton}
+              onPress={() => setActionModalVisible(false)}
+            >
+              <Text style={styles.cancelButtonText}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Side Menu */}
+      <SideMenu
         visible={sideMenuVisible}
         onClose={() => setSideMenuVisible(false)}
       />
 
+      {/* Toast */}
       <Toast
         visible={toast.visible}
         message={toast.message}
@@ -263,23 +664,287 @@ export default function BudgetsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.colors.background },
-  searchRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: Theme.colors.backgroundSecondary, marginBottom: 10 },
-  searchInput: { flex: 1, color: Theme.colors.text },
-  filtersRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: Theme.colors.border, backgroundColor: '#fff' },
-  chipActive: { borderColor: Theme.colors.primary, backgroundColor: '#fff7e6' },
-  chipText: { color: Theme.colors.textSecondary, fontWeight: '600' },
-  chipTextActive: { color: Theme.colors.primary },
-  periodRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-  periodText: { color: Theme.colors.textSecondary },
-  smallChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: Theme.colors.border },
-  smallChipText: { color: Theme.colors.textSecondary, fontWeight: '600' },
-  counterText: { color: Theme.colors.textSecondary, marginVertical: 8 },
-  card: { borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 12, padding: 12, backgroundColor: '#fff', marginBottom: 10 },
-  osText: { fontWeight: '700', color: Theme.colors.text },
-  clientText: { marginTop: 6, fontWeight: '600', color: Theme.colors.text },
-  subText: { color: Theme.colors.textSecondary },
-  valueText: { fontWeight: '800', color: Theme.colors.text },
-  fab: { position: 'absolute', right: 20, bottom: 90, backgroundColor: Theme.colors.primary, width: Theme.layout.fabSize, height: Theme.layout.fabSize, borderRadius: Theme.layout.fabSize / 2, alignItems: 'center', justifyContent: 'center', ...Theme.shadows.xl },
+  container: {
+    flex: 1,
+    backgroundColor: Theme.colors.background,
+  },
+  content: {
+    flex: 1,
+    padding: 16,
+  },
+  
+  // Campo de pesquisa melhorado
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Theme.colors.backgroundSecondary,
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  searchInput: {
+    flex: 1,
+    marginLeft: 12,
+    fontSize: 16,
+    color: Theme.colors.text,
+    paddingVertical: 8,
+    height: 40,
+  },
+  searchInputFocused: {
+    borderColor: Theme.colors.primary,
+  },
+  
+  // Filtros de status
+  statusFilters: {
+    flexDirection: 'row',
+    marginBottom: 20,
+    gap: 8,
+  },
+  statusChip: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: Theme.colors.primaryMuted,
+  },
+  activeStatusChip: {
+    backgroundColor: Theme.colors.primary,
+  },
+  statusChipText: {
+    fontSize: 14,
+    color: Theme.colors.primary,
+    fontWeight: '500',
+  },
+  activeStatusChipText: {
+    color: Theme.colors.textLight,
+  },
+  
+  // Filtros de data
+  dateFilters: {
+    flexDirection: 'row',
+    marginBottom: 20,
+    gap: 12,
+  },
+  dateSelector: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Theme.colors.backgroundSecondary,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    gap: 8,
+  },
+  dateSelectorText: {
+    fontSize: 14,
+    color: Theme.colors.text,
+    fontWeight: '500',
+  },
+  
+  // Contador de resultados
+  resultsCounter: {
+    fontSize: 14,
+    color: Theme.colors.textSecondary,
+    marginBottom: 16,
+    textAlign: 'left',
+  },
+  
+  // Lista
+  budgetsList: {
+    paddingBottom: 100,
+  },
+  
+  // Card do orçamento
+  budgetCard: {
+    marginBottom: 12,
+  },
+  budgetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  orderCode: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: Theme.colors.text,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  paymentStatusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  paymentStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  menuButton: {
+    padding: 4,
+  },
+  menuItemContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  menuItemText: {
+    fontSize: 14,
+    color: Theme.colors.text,
+    marginLeft: 8,
+  },
+  
+  // Informações do cliente
+  clientName: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: Theme.colors.text,
+    marginBottom: 4,
+  },
+  clientWhatsapp: {
+    fontSize: 14,
+    color: Theme.colors.textSecondary,
+    marginBottom: 4,
+  },
+  clientAddress: {
+    fontSize: 14,
+    color: Theme.colors.textSecondary,
+    marginBottom: 12,
+  },
+  
+  // Footer do card
+  budgetFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  deliveryInfo: {
+    flex: 1,
+  },
+  deliveryLabel: {
+    fontSize: 12,
+    color: Theme.colors.textSecondary,
+    marginBottom: 2,
+  },
+  deliveryDate: {
+    fontSize: 14,
+    color: Theme.colors.text,
+    fontWeight: '500',
+  },
+  budgetValue: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: Theme.colors.primary,
+  },
+  
+  // Loading e estados vazios
+  loadingFooter: {
+    paddingVertical: 20,
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 8,
+    fontSize: 14,
+    color: Theme.colors.textSecondary,
+  },
+  emptyContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: Theme.colors.text,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  emptySubtitle: {
+    fontSize: 14,
+    color: Theme.colors.textSecondary,
+    textAlign: 'center',
+    paddingHorizontal: 32,
+  },
+  
+  // FAB
+  fab: {
+    position: 'absolute',
+    bottom: 20,
+    right: 20,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: Theme.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Theme.shadows.large,
+  },
+  
+  // Loading container
+  loadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // Action Modal
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  actionModal: {
+    backgroundColor: Theme.colors.background,
+    borderRadius: 12,
+    padding: 20,
+    width: '80%',
+    maxWidth: 300,
+  },
+  actionModalTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: Theme.colors.text,
+    textAlign: 'center',
+    marginBottom: 20,
+  },
+  actionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    marginBottom: 8,
+  },
+  actionButtonText: {
+    fontSize: 16,
+    color: Theme.colors.primary,
+    marginLeft: 12,
+    fontWeight: '500',
+  },
+  deleteButton: {
+    backgroundColor: 'rgba(220, 38, 38, 0.1)',
+  },
+  deleteButtonText: {
+    color: '#dc2626',
+  },
+  cancelButton: {
+    marginTop: 8,
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: Theme.colors.border,
+  },
+  cancelButtonText: {
+    fontSize: 16,
+    color: Theme.colors.textSecondary,
+    fontWeight: '500',
+  },
 });

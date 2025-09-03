@@ -98,7 +98,7 @@ export default function BudgetDetailsScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <Header title={`OS#${String(id).slice(0, 8)}`} showBackButton onBackPress={() => router.back()} notificationsCount={3} />
+      <Header title={`OC#${String(id).slice(0, 8)}`} showBackButton onBackPress={() => router.back()} notificationsCount={3} />
 
       <View style={styles.content}>
         {/* Status */}

@@ -13,6 +13,7 @@ interface HeaderProps {
   onMenuPress?: () => void;
   notificationsCount?: number;
   showNotifications?: boolean;
+  rightComponent?: React.ReactNode;
 }
 
 export default function Header({ 
@@ -22,7 +23,8 @@ export default function Header({
   onBackPress, 
   onMenuPress, 
   notificationsCount = 0,
-  showNotifications = true
+  showNotifications = true,
+  rightComponent
 }: HeaderProps) {
   const navigation = useNavigation();
   const router = useRouter();
@@ -49,16 +51,16 @@ export default function Header({
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={styles.header.backgroundColor} />
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
       <View style={styles.header}>
         <View style={styles.leftSection}>
           {showBackButton ? (
             <TouchableOpacity onPress={handleBackPress} style={styles.iconButton}>
-              <Ionicons name="arrow-back" size={24} color="white" />
+              <Ionicons name="chevron-back" size={24} color={Theme.colors.text} />
             </TouchableOpacity>
           ) : (
             <TouchableOpacity onPress={handleMenuPress} style={styles.iconButton}>
-              <Ionicons name="menu" size={24} color="white" />
+              <Ionicons name="menu" size={24} color={Theme.colors.text} />
             </TouchableOpacity>
           )}
         </View>
@@ -70,17 +72,19 @@ export default function Header({
         </View>
         
         <View style={styles.rightSection}>
-          {showNotifications && (
-            <TouchableOpacity onPress={handleNotificationsPress} style={styles.notificationButton}>
-              <Ionicons name="notifications" size={24} color="white" />
-              {notificationsCount > 0 && (
-                <View style={styles.notificationBadge}>
-                  <Text style={styles.notificationBadgeText}>
-                    {notificationsCount > 99 ? '99+' : notificationsCount}
-                  </Text>
-                </View>
-              )}
-            </TouchableOpacity>
+          {rightComponent ? rightComponent : (
+            showNotifications && (
+              <TouchableOpacity onPress={handleNotificationsPress} style={styles.notificationButton}>
+                <Ionicons name="notifications" size={24} color={Theme.colors.text} />
+                {notificationsCount > 0 && (
+                  <View style={styles.notificationBadge}>
+                    <Text style={styles.notificationBadgeText}>
+                      {notificationsCount > 99 ? '99+' : notificationsCount}
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            )
           )}
         </View>
       </View>
@@ -90,16 +94,15 @@ export default function Header({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: Theme.colors.accent,
+    backgroundColor: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Theme.colors.accent,
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: Theme.spacing.lg,
     paddingVertical: Theme.spacing.md,
     height: Theme.layout.headerHeight,
-    ...Theme.shadows.medium,
   },
   leftSection: {
     width: 40,
@@ -120,7 +123,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: Theme.typography.h4.fontSize,
     fontWeight: Theme.typography.h4.fontWeight as any,
-    color: Theme.colors.textLight,
+    color: Theme.colors.text,
     textAlign: 'center',
   },
   notificationButton: {
@@ -139,7 +142,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
-    borderColor: Theme.colors.accent,
+    borderColor: '#FFFFFF',
   },
   notificationBadgeText: {
     color: Theme.colors.textLight,

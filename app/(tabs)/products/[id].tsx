@@ -358,7 +358,7 @@ export default function ProductEditScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.colors.background },
-  safeArea: { backgroundColor: '#000' },
+  safeArea: { backgroundColor: '#FFFFFF' },
   content: { flex: 1, padding: 16 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   imageWrapper: { position: 'relative', marginBottom: 10, borderRadius: 12, overflow: 'hidden' },

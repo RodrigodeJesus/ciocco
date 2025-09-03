@@ -1,0 +1,17 @@
+Para corrigir o erro de sintaxe no arquivo app\(tabs)\budgets\index.tsx, siga estas instruções:
+
+1. Abra o arquivo app\(tabs)\budgets\index.tsx em seu editor de código
+
+2. Localize a linha 831 que contém:
+   ```
+   export default BudgetsScreen;
+   ```
+
+3. Remova esta linha, pois já existe uma exportação na linha 20:
+   ```
+   export default function BudgetsScreen() {
+   ```
+
+4. Salve o arquivo e tente executar o aplicativo novamente.
+
+Este erro ocorre porque 'export' só pode aparecer no nível superior do arquivo, e a segunda exportação na linha 831 está dentro de um escopo de definição de estilos.

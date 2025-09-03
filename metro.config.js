@@ -17,12 +17,4 @@ config.resolver = {
   },
 };
 
-// Prevent Metro from processing anonymous files
-config.watcher = {
-  ...config.watcher,
-  watchman: {
-    ignore: ['**/node_modules/**', '**/<anonymous>/**'],
-  },
-};
-
 module.exports = config;

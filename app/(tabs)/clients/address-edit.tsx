@@ -89,7 +89,7 @@ export default function AddressEditScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.colors.background },
-  safeArea: { backgroundColor: '#000' },
+  safeArea: { backgroundColor: '#FFFFFF' },
   content: { flex: 1, padding: 16 },
   label: { fontSize: 14, fontWeight: '600', color: Theme.colors.text, marginTop: 12, marginBottom: 6 },
   input: { borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 12, padding: 14, backgroundColor: Theme.colors.backgroundSecondary, color: Theme.colors.text },
