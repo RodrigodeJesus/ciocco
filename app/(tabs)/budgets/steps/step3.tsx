@@ -1,4 +1,5 @@
 import Header from '@/components/Header';
+import ProgressSteps from '@/components/ProgressSteps';
 import Toast from '@/components/Toast';
 import { Button } from '@/components/ui/Button';
 import { supabase } from '@/config/supabase';
@@ -33,6 +34,25 @@ export default function QuotationStep3Screen() {
   const [deliveryFee, setDeliveryFee] = useState('0');
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
   const [address, setAddress] = useState<any>(null);
+
+  // Steps para o ProgressSteps
+  const steps = [
+    {
+      title: 'Cliente',
+      subtitle: 'Selecione o cliente',
+      icon: 'person' as const
+    },
+    {
+      title: 'Produtos',
+      subtitle: 'Escolha os produtos',
+      icon: 'cube' as const
+    },
+    {
+      title: 'Resumo',
+      subtitle: 'Finalize o orçamento',
+      icon: 'checkmark-circle' as const
+    }
+  ];
 
   // Verificar se o cliente e itens estão selecionados
   useEffect(() => {
@@ -338,29 +358,8 @@ export default function QuotationStep3Screen() {
       </SafeAreaView>
       
       <View style={styles.content}>
-        {/* Breadcrumb */}
-        <View style={styles.breadcrumb}>
-          <View style={styles.breadcrumbStep}>
-            <View style={styles.breadcrumbDot}>
-              <Ionicons name="checkmark" size={14} color="#fff" />
-            </View>
-            <Text style={styles.breadcrumbText}>Cliente</Text>
-          </View>
-          <View style={styles.breadcrumbLine} />
-          <View style={styles.breadcrumbStep}>
-            <View style={styles.breadcrumbDot}>
-              <Ionicons name="checkmark" size={14} color="#fff" />
-            </View>
-            <Text style={styles.breadcrumbText}>Produtos</Text>
-          </View>
-          <View style={styles.breadcrumbLine} />
-          <View style={styles.breadcrumbStep}>
-            <View style={[styles.breadcrumbDot, styles.breadcrumbActive]}>
-              <Text style={styles.breadcrumbNumber}>3</Text>
-            </View>
-            <Text style={[styles.breadcrumbText, styles.breadcrumbActiveText]}>Resumo</Text>
-          </View>
-        </View>
+        {/* Progress Steps */}
+        <ProgressSteps steps={steps} currentStep={2} />
 
         {/* Cliente selecionado */}
         <View style={styles.clientBox}>
