@@ -6,19 +6,23 @@ import { StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-nativ
 import { Theme } from '../constants/Theme';
 
 interface HeaderProps {
-  title: string;
+  title?: string;
+  titleComponent?: React.ReactNode;
   showBackButton?: boolean;
   onBackPress?: () => void;
   onMenuPress?: () => void;
   notificationsCount?: number;
+  showNotifications?: boolean;
 }
 
 export default function Header({ 
   title, 
+  titleComponent,
   showBackButton = false, 
   onBackPress, 
   onMenuPress, 
-  notificationsCount = 0 
+  notificationsCount = 0,
+  showNotifications = true
 }: HeaderProps) {
   const navigation = useNavigation();
   const router = useRouter();
@@ -60,20 +64,24 @@ export default function Header({
         </View>
         
         <View style={styles.centerSection}>
-          <Text style={styles.title}>{title}</Text>
+          {titleComponent ? titleComponent : (
+            <Text style={styles.title}>{title}</Text>
+          )}
         </View>
         
         <View style={styles.rightSection}>
-          <TouchableOpacity onPress={handleNotificationsPress} style={styles.notificationButton}>
-            <Ionicons name="notifications" size={24} color="white" />
-            {notificationsCount > 0 && (
-              <View style={styles.notificationBadge}>
-                <Text style={styles.notificationBadgeText}>
-                  {notificationsCount > 99 ? '99+' : notificationsCount}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
+          {showNotifications && (
+            <TouchableOpacity onPress={handleNotificationsPress} style={styles.notificationButton}>
+              <Ionicons name="notifications" size={24} color="white" />
+              {notificationsCount > 0 && (
+                <View style={styles.notificationBadge}>
+                  <Text style={styles.notificationBadgeText}>
+                    {notificationsCount > 99 ? '99+' : notificationsCount}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     </View>

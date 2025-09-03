@@ -75,7 +75,7 @@ export default function ProgressSteps({ current, steps, showLabels = true }: Pro
               {index < steps.length - 1 && (
                 <View style={[
                   styles.connector,
-                  isCompleted && styles.connectorCompleted,
+                  (isCompleted || (stepNumber < current)) && styles.connectorCompleted,
                 ]} />
               )}
             </React.Fragment>
